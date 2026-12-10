@@ -286,10 +286,12 @@ function datacenterNetwork(): Op[] {
     el({ id: 'consola-monitoreo', kind: 'infra', name: 'Consola de monitoreo', parent: 'vlan-gestion', infra: { type: 'other' }, addresses: ['10.50.10.20'] }),
     el({ id: 'cajeros', kind: 'node', name: 'Cajeros automáticos', parent: 'vlan-cajeros', node: { type: 'device', instances: 40 } }),
     el({ id: 'enlace-sucursales', kind: 'infra', name: 'Enlace con sucursales', parent: 'vlan-sucursales', infra: { type: 'link' }, addresses: ['10.50.30.20'] }),
+    // Quien administra la red: un actor propio de este lienzo.
+    el({ id: 'equipo-redes', kind: 'actor', name: 'Equipo de redes', role: 'Redes y seguridad' }),
 
     // Los identificadores del flujo y de la regla de firewall que lo abre van delante de la etiqueta.
     rel({
-      id: 'operador--fw-perimetral', from: 'operador', to: 'fw-perimetral', refs: ['F-01'], label: 'Administra la sonda',
+      id: 'equipo-redes--fw-perimetral', from: 'equipo-redes', to: 'fw-perimetral', refs: ['F-01'], label: 'Administra la sonda',
       protocols: [{ id: 'https', ports: [8443], refs: ['FW-0142'] }], policy: 'conditional', when: 'Solo con un cambio aprobado',
       threats: [{ id: 'T-02', title: 'Administración sin un cambio aprobado', severity: 'medium', controls: ['C-05'] }],
     }),
@@ -309,7 +311,7 @@ function datacenterNetwork(): Op[] {
         environment: 'prod',
         description: 'Las redes del datacenter y la sonda que las mide, con una interfaz en cada una.',
         nodes: {
-          operador: { x: -360, y: 150 },
+          'equipo-redes': { x: -360, y: 150 },
           'dc-central': { x: 0, y: 0, w: 1320, h: 850 },
           'vlan-gestion': { x: 40, y: 80, w: 1240, h: 190 },
           'fw-perimetral': { x: 80, y: 150 },
@@ -320,8 +322,6 @@ function datacenterNetwork(): Op[] {
           'vlan-sucursales': { x: 710, y: 560, w: 570, h: 250 },
           'enlace-sucursales': { x: 1040, y: 676 },
         },
-        // El operador también consulta el core, pero eso no es de este lienzo.
-        edges: { 'operador--core-bancario': { hidden: true } },
         // Lo que el diagrama tiene que decir y no es un elemento ni una relación.
         notes: {
           'sin-ruteo': { element: 'sonda-monitoreo', x: 472, y: 88, w: 232, tone: 'danger', text: '**Sin ruteo entre redes.** La sonda no hace forwarding, bridge ni NAT.' },

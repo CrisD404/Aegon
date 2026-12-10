@@ -96,15 +96,15 @@ describe('por qué interfaz pasa una relación', () => {
   });
 
   it('desde afuera, la única que tiene puerta de enlace', () => {
-    expect(interfaceToward(model, 'sonda-monitoreo', 'operador')).toBe(0);
+    expect(interfaceToward(model, 'sonda-monitoreo', 'equipo-redes')).toBe(0);
     // El datacenter los contiene a los dos: no cuenta como red compartida.
     expect(interfaceToward(model, 'sonda-monitoreo', 'core-bancario-prod')).toBe(0);
   });
 
   it('sin una sola respuesta, ninguna', () => {
     const none = run(model, { type: 'element.update', id: 'sonda-monitoreo', patch: { interfaces: [{ name: 'eth1', network: 'vlan-cajeros' }, { name: 'eth2', network: 'vlan-sucursales' }] } });
-    expect(interfaceToward(none, 'sonda-monitoreo', 'operador')).toBeNull();
-    expect(interfaceToward(model, 'fw-perimetral', 'operador')).toBeNull();
+    expect(interfaceToward(none, 'sonda-monitoreo', 'equipo-redes')).toBeNull();
+    expect(interfaceToward(model, 'fw-perimetral', 'equipo-redes')).toBeNull();
   });
 });
 

@@ -101,24 +101,28 @@ test('la etiqueta de una flecha se arrastra a lo largo del trazo y un doble clic
       return best;
     }, center);
   };
+  // La flecha entra al datacenter por arriba y se dobla sola junto a su título: la etiqueta
+  // descansa en el medio de su tramo más largo, sobre el trazo y lejos de las puntas.
   const start = await where();
-  expect(Math.abs(start.fraction - 0.5)).toBeLessThan(0.08);
+  expect(start.off).toBeLessThan(4);
+  expect(start.fraction).toBeGreaterThan(0.15);
+  expect(start.fraction).toBeLessThan(0.5);
 
   // Un click sin mover selecciona la flecha y la etiqueta no se corre.
   await label.click();
   await expect(page.getByTestId('relation-label')).toHaveValue('Consulta clientes');
   expect(await changesCount(page)).toBe(0);
 
-  // Arrastrada hacia el origen, queda ahí, sobre su flecha.
+  // Arrastrada hacia el destino, pasando el quiebre, queda ahí, sobre su flecha.
   const from = (await label.boundingBox())!;
-  const to = await onPath(0.2);
+  const to = await onPath(0.7);
   await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
   await page.mouse.down();
   await page.mouse.move(to.x, to.y, { steps: 10 });
   await page.mouse.up();
   await expect(label).toHaveAttribute('data-placed', /.*/);
   const moved = await where();
-  expect(Math.abs(moved.fraction - 0.2)).toBeLessThan(0.08);
+  expect(Math.abs(moved.fraction - 0.7)).toBeLessThan(0.08);
   expect(moved.off).toBeLessThan(4);
   expect(await changesCount(page)).toBe(1);
 

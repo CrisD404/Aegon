@@ -132,7 +132,7 @@ describe('política de los flujos', () => {
   });
 
   it('avisa una condición que no dice cuándo vale', () => {
-    expect(codes(withOps([{ type: 'relation.update', id: 'operador--fw-perimetral', patch: { when: null } }]), 'operador--fw-perimetral')).toEqual(['conditional-without-when']);
+    expect(codes(withOps([{ type: 'relation.update', id: 'equipo-redes--fw-perimetral', patch: { when: null } }]), 'equipo-redes--fw-perimetral')).toEqual(['conditional-without-when']);
     const perProtocol = withOps([{ type: 'relation.update', id: 'sonda-monitoreo--cajeros', patch: { protocols: [{ id: 'snmp', ports: [161], policy: 'conditional' }] } }]);
     expect(codes(perProtocol, 'sonda-monitoreo--cajeros')).toEqual(['conditional-without-when']);
     const said = withOps([{ type: 'relation.update', id: 'sonda-monitoreo--cajeros', patch: { protocols: [{ id: 'snmp', ports: [161], policy: 'conditional', when: 'En horario bancario' }] } }]);

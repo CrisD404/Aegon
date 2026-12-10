@@ -12427,9 +12427,15 @@ function datacenterNetwork() {
 			infra: { type: "link" },
 			addresses: ["10.50.30.20"]
 		}),
+		el({
+			id: "equipo-redes",
+			kind: "actor",
+			name: "Equipo de redes",
+			role: "Redes y seguridad"
+		}),
 		rel({
-			id: "operador--fw-perimetral",
-			from: "operador",
+			id: "equipo-redes--fw-perimetral",
+			from: "equipo-redes",
 			to: "fw-perimetral",
 			refs: ["F-01"],
 			label: "Administra la sonda",
@@ -12513,7 +12519,7 @@ function datacenterNetwork() {
 				environment: "prod",
 				description: "Las redes del datacenter y la sonda que las mide, con una interfaz en cada una.",
 				nodes: {
-					operador: {
+					"equipo-redes": {
 						x: -360,
 						y: 150
 					},
@@ -12566,7 +12572,6 @@ function datacenterNetwork() {
 						y: 676
 					}
 				},
-				edges: { "operador--core-bancario": { hidden: true } },
 				notes: {
 					"sin-ruteo": {
 						element: "sonda-monitoreo",

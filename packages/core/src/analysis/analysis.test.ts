@@ -92,7 +92,7 @@ describe('política de los flujos en el análisis', () => {
   it('la demo marca flujos opcionales, deshabilitados, condicionales y denegados sin avisos', () => {
     const model = demoModel();
     expect(model.relations['vlan-cajeros--vlan-sucursales']).toMatchObject({ policy: 'denied', direction: 'bidirectional' });
-    expect(model.relations['operador--fw-perimetral']).toMatchObject({ policy: 'conditional', when: 'Solo con un cambio aprobado' });
+    expect(model.relations['equipo-redes--fw-perimetral']).toMatchObject({ policy: 'conditional', when: 'Solo con un cambio aprobado' });
     expect(analyzeModel(model).summary).toMatchObject({ errors: 0, warnings: 0, cycles: 0 });
   });
 });
@@ -142,7 +142,7 @@ describe('amenazas en el análisis', () => {
   it('las lista con dónde cae cada una y cuenta las que quedan sin control', () => {
     const a = analyzeModel(demoModel());
     expect(a.summary).toMatchObject({ threats: 2, openThreats: 0, warnings: 0 });
-    expect(a.threats.map((t) => `${t.id} ${t.name}`)).toEqual(['T-07 Sonda de monitoreo', 'T-02 Operador de soporte → Firewall perimetral']);
+    expect(a.threats.map((t) => `${t.id} ${t.name}`)).toEqual(['T-07 Sonda de monitoreo', 'T-02 Equipo de redes → Firewall perimetral']);
     const open = applyOps(demoModel(), [{ type: 'element.update', id: 'cajeros', patch: { threats: [{ id: 'T-20', title: 'Acceso físico', severity: 'critical' }] } }]).model;
     const b = analyzeModel(open);
     expect(b.summary).toMatchObject({ threats: 3, openThreats: 1, warnings: 1 });

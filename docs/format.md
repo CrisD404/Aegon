@@ -182,7 +182,7 @@ protocols: [ jdbc ]
   relación o, si son de un solo protocolo, en ese protocolo:
 
   ```yaml
-  from: operador
+  from: equipo-redes
   to: fw-perimetral
   refs: [ F-01 ]
   label: Administra la sonda

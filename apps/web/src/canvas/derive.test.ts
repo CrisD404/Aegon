@@ -258,7 +258,7 @@ describe('política de los flujos en el lienzo', () => {
 
   it('la línea lleva la política con la que se dibuja', () => {
     expect(edge('vlan-cajeros--vlan-sucursales').data).toMatchObject({ policy: 'denied', bidirectional: true });
-    expect(edge('operador--fw-perimetral').data!.policy).toBe('conditional');
+    expect(edge('equipo-redes--fw-perimetral').data!.policy).toBe('conditional');
     expect(edge('sonda-monitoreo--enlace-sucursales').data!.policy).toBe('optional');
     // Con un protocolo permitido, la flecha es normal: el denegado se marca en su renglón.
     expect(edge('sonda-monitoreo--cajeros').data!.policy).toBeUndefined();

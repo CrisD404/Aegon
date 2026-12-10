@@ -232,7 +232,7 @@ describe('datos de red y pendientes en el archivo', () => {
 describe('trazabilidad en el archivo', () => {
   it('refs va antes de la etiqueta; amenazas y controles, después de los pendientes; la zona, con el nodo', () => {
     const files = serializeWorkspace(demoModel());
-    const rel = files.get('model/relations/operador--fw-perimetral.yaml')!;
+    const rel = files.get('model/relations/equipo-redes--fw-perimetral.yaml')!;
     expect(rel).toContain('to: fw-perimetral\nrefs: [ F-01 ]\nlabel: Administra la sonda\n');
     expect(rel).toContain('protocols:\n  - id: https\n    ports: [ 8443 ]\n    refs: [ FW-0142 ]\n');
     expect(rel).toContain('threats:\n  - id: T-02\n    title: Administración sin un cambio aprobado\n    severity: medium\n    controls: [ C-05 ]\n');

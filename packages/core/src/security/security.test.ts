@@ -16,7 +16,7 @@ describe('trazabilidad con el modelado de amenazas', () => {
   it('la demo registra amenazas con sus controles y no avisa nada', () => {
     expect(findThreats(model)).toEqual([
       { entity: { type: 'element', id: 'sonda-monitoreo' }, name: 'Sonda de monitoreo', id: 'T-07', title: 'Movimiento lateral entre redes a través de la sonda', severity: 'high', controls: ['C-02', 'C-05'], missing: [], open: false },
-      { entity: { type: 'relation', id: 'operador--fw-perimetral' }, name: 'Operador de soporte → Firewall perimetral', id: 'T-02', title: 'Administración sin un cambio aprobado', severity: 'medium', controls: ['C-05'], missing: [], open: false },
+      { entity: { type: 'relation', id: 'equipo-redes--fw-perimetral' }, name: 'Equipo de redes → Firewall perimetral', id: 'T-02', title: 'Administración sin un cambio aprobado', severity: 'medium', controls: ['C-05'], missing: [], open: false },
     ]);
     expect([...controlIndex(model).keys()].sort()).toEqual(['C-02', 'C-05']);
     expect(controlIndex(model).get('C-05')![0]).toMatchObject({ entity: { type: 'element', id: 'fw-perimetral' }, name: 'Firewall perimetral' });
@@ -29,7 +29,7 @@ describe('trazabilidad con el modelado de amenazas', () => {
     const found = securityDiagnostics(bad);
     expect(found.map((d) => [d.code, d.severity, d.entity?.id])).toEqual([
       ['threat-control-missing', 'warning', 'sonda-monitoreo'],
-      ['threat-control-missing', 'warning', 'operador--fw-perimetral'],
+      ['threat-control-missing', 'warning', 'equipo-redes--fw-perimetral'],
     ]);
     expect(found[0]!.message).toContain('T-07');
     expect(found[0]!.message).toContain('"C-05"');
@@ -82,7 +82,7 @@ describe('trazabilidad con el modelado de amenazas', () => {
 
 describe('identificadores visibles de un flujo', () => {
   const model = demoModel();
-  const rel = model.relations['operador--fw-perimetral']!;
+  const rel = model.relations['equipo-redes--fw-perimetral']!;
 
   it('junta los de la relación y los de cada protocolo, de ida y de vuelta', () => {
     expect(relationRefs(rel)).toEqual(['F-01', 'FW-0142']);

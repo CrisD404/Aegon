@@ -117,7 +117,7 @@ describe('flechas que terminan en un puerto', () => {
     expect(data('sonda-monitoreo--cajeros')).toMatchObject({ fromPort: 'sonda-monitoreo#1' });
     expect(data('sonda-monitoreo--cajeros').toPort).toBeUndefined();
     expect(data('fw-perimetral--sonda-monitoreo')).toMatchObject({ toPort: 'sonda-monitoreo#0' });
-    expect(data('operador--fw-perimetral').toPort).toBeUndefined();
+    expect(data('equipo-redes--fw-perimetral').toPort).toBeUndefined();
     // El lienzo de producción no tiene interfaces: ninguna flecha cambia.
     const prod = deriveEdges(model, model.views['home-banking-despliegue-prod']!, none, none, none);
     expect(prod.some((e) => e.data!.fromPort || e.data!.toPort)).toBe(false);
