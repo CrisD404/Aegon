@@ -826,12 +826,26 @@ button.c4-node__drill:hover {
 }
 
 /* Protocolo y puertos: un renglón por cada protocolo con puertos, sin partirse. */
+/*
+ * Renglón de protocolo: el protocolo con sus puertos, sus identificadores y lo que dice su política.
+ * Las piezas bajan de renglón de a una cuando no entran (un renglón largo no se sale de la
+ * etiqueta); una pieza que sola no entra se parte por sus espacios.
+ */
 .c4-edge-label .tech {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  column-gap: 4px;
+  max-width: 100%;
   font-family: var(--font-mono);
   font-size: 10px;
   line-height: 13px;
   color: var(--fg-subtle);
-  white-space: nowrap;
+}
+
+.c4-edge-label .tech > * {
+  min-width: 0;
 }
 
 /*
@@ -2200,7 +2214,6 @@ button.c4-node__drill:hover {
 
 /* La palabra que dice la política del renglón: "deshabilitado", "opcional" o la condición. */
 .c4-edge-note {
-  margin-left: 5px;
   font-family: var(--font-sans);
   font-style: italic;
 }
@@ -2683,7 +2696,6 @@ button.c4-node__drill:hover {
 
 /* En el renglón de un protocolo, el identificador va pegado a él, más liviano. */
 .c4-edge-label .tech .c4-edge-ref {
-  margin-left: 4px;
   border-style: dotted;
   background: none;
   font-weight: 500;

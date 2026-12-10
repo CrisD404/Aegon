@@ -13,7 +13,7 @@ import {
   type EdgeProps,
   type InternalNode,
 } from '@xyflow/react';
-import { STATUS_MARK, edgeLabelParts, edgeLabelSizes, edgeStyleWith, techMarkText, type EdgeAnchor, type EdgeLabelBlock, type EdgeStyle, type TechMark } from '@aegon/core';
+import { STATUS_MARK, edgeLabelParts, edgeLabelSizes, edgeStyleWith, techNote, type EdgeAnchor, type EdgeLabelBlock, type EdgeStyle, type TechMark } from '@aegon/core';
 import { useUi } from '../../store/ui.ts';
 import { useWorkspace } from '../../store/workspace.ts';
 import { reconnect } from '../../lib/actions.ts';
@@ -140,26 +140,25 @@ function pathPointAt(d: string, fraction: number): Pt | null {
   }
 }
 
-/** Un renglón de protocolo: `[HTTPS :443]`, `[Syslog :514] deshabilitado`, `⊘ [SSH :22]`. */
+/**
+ * Un renglón de protocolo: `[HTTPS :443]`, `[Syslog :514] deshabilitado`, `⊘ [SSH :22]`. Son piezas
+ * (el protocolo, cada identificador, lo que dice su política): si no entran en un renglón, bajan
+ * de a una en vez de salirse de la etiqueta.
+ */
 function TechLine({ line, mark, refs }: { line: string; mark?: TechMark; refs?: readonly string[] }) {
-  // Los identificadores que son solo de este protocolo (la regla que lo abre) van en su renglón.
-  const own = refs?.map((ref) => (
-    <span key={ref} className="c4-edge-ref" title="Identificador de este protocolo">
-      {ref}
-    </span>
-  ));
-  if (!mark) {
-    return (
-      <span className="tech">
-        [{line}]{own}
-      </span>
-    );
-  }
-  const note = techMarkText(mark);
+  const note = techNote(mark);
   return (
-    <span className="tech" data-policy={mark.policy} title={mark.when && mark.policy !== 'conditional' ? mark.when : undefined}>
-      {mark.policy === 'denied' ? <span className="c4-edge-deny">⊘</span> : null}[{line}]{own}
-      {mark.policy === 'denied' ? null : <span className="c4-edge-note">{mark.policy === 'conditional' ? note : note.split(':')[0]}</span>}
+    <span className="tech" data-policy={mark?.policy} title={mark?.when && mark.policy !== 'conditional' ? mark.when : undefined}>
+      <span className="c4-edge-proto">
+        {mark?.policy === 'denied' ? <span className="c4-edge-deny">⊘</span> : null}[{line}]
+      </span>
+      {/* Los identificadores que son solo de este protocolo (la regla que lo abre) van en su renglón. */}
+      {refs?.map((ref) => (
+        <span key={ref} className="c4-edge-ref" title="Identificador de este protocolo">
+          {ref}
+        </span>
+      ))}
+      {note ? <span className="c4-edge-note">{note}</span> : null}
     </span>
   );
 }

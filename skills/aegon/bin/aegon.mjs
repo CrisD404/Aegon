@@ -8416,6 +8416,15 @@ function techMarkText(mark) {
 	return mark.when ? mark.policy === "conditional" ? mark.when : `${word}: ${mark.when}` : word;
 }
 /**
+* Lo que la etiqueta de la flecha escribe al lado de un protocolo con política propia: su condición
+* si es condicional y, si no, la palabra sola ("deshabilitado"; el motivo queda en el detalle). De
+* uno denegado no escribe nada: lo dice el ⊘ que lleva delante.
+*/
+function techNote(mark) {
+	if (!mark || mark.policy === "denied") return "";
+	return mark.policy === "conditional" ? techMarkText(mark) : POLICY_LABEL[mark.policy].toLowerCase();
+}
+/**
 * Protocolos y puertos de una relación, un renglón por cada protocolo con puertos ("DNS :53",
 * "LDAP :389, :636"); los que no tienen puerto van juntos en el primero ("REST/JSON, HTTPS"). El que
 * no sigue la política de la flecha lo dice al lado: "Syslog :514 (deshabilitado)".
@@ -10108,7 +10117,7 @@ function validateModel(model) {
 	});
 	return out;
 }
-const NOTE_CHAR_W = 6.45;
+const NOTE_CHAR_W$1 = 6.45;
 const NOTE_LINE_H = 17;
 const NOTE_PAD_W = 22;
 const NOTE_PAD_H = 16;
@@ -10126,7 +10135,7 @@ function notePosition(view, note) {
 /** Tamaño aproximado de una nota tal como la dibuja el lienzo. */
 function noteSize(note) {
 	const w = Math.min(560, Math.max(120, note.w ?? 220));
-	const perLine = Math.max(1, Math.floor((w - NOTE_PAD_W) / NOTE_CHAR_W));
+	const perLine = Math.max(1, Math.floor((w - NOTE_PAD_W) / NOTE_CHAR_W$1));
 	let lines = 0;
 	for (const paragraph of note.text.split("\n")) {
 		let current = 0;
@@ -11017,6 +11026,74 @@ function chipsRow(refs, shield, inner) {
 		width: Math.min(inner, Math.max(widest, current))
 	};
 }
+/** Separación entre las piezas de un renglón de protocolo (`.tech`). */
+const TECH_GAP = 4;
+/** Alto de un renglón de protocolo que lleva un identificador. */
+const TECH_CHIP_LINE_H = 15;
+/** Lo que dice la política de un protocolo va en Inter cursiva de 10 px. */
+const NOTE_CHAR_W = 5.4;
+/**
+* Renglones y ancho de un renglón de protocolo tal como lo dibuja el lienzo. Son piezas: el
+* protocolo con sus puertos (`⊘ [SSH :22]`), cada identificador suyo (`FW-0142`) y lo que dice su
+* política (`deshabilitado`). Si no entran en un renglón bajan de a una; la que sola no entra se
+* parte por sus espacios.
+*/
+function techRow(line, mark, refs, inner) {
+	const note = techNote(mark);
+	const pieces = [
+		{
+			text: `${mark?.policy === "denied" ? "⊘ " : ""}[${line}]`,
+			char: TECH_CHAR_W,
+			pad: 0,
+			chip: false
+		},
+		...(refs ?? []).map((ref) => ({
+			text: ref,
+			char: REF_CHAR_W,
+			pad: REF_PAD_W,
+			chip: true
+		})),
+		...note ? [{
+			text: note,
+			char: NOTE_CHAR_W,
+			pad: 0,
+			chip: false
+		}] : []
+	];
+	let lines = 0;
+	let height = 0;
+	let current = 0;
+	let chips = false;
+	let widest = 0;
+	const close = () => {
+		if (!current) return;
+		lines += 1;
+		height += chips ? TECH_CHIP_LINE_H : TECH_LINE_H;
+		widest = Math.max(widest, current);
+		current = 0;
+		chips = false;
+	};
+	for (const piece of pieces) {
+		const w = piece.text.length * piece.char + piece.pad;
+		if (w > inner) {
+			close();
+			const own = wrapText(piece.text, Math.floor((inner - piece.pad) / piece.char)).lines;
+			lines += own;
+			height += own * TECH_LINE_H;
+			widest = inner;
+			continue;
+		}
+		if (current && current + TECH_GAP + w > inner) close();
+		current = current ? current + TECH_GAP + w : w;
+		chips ||= piece.chip;
+	}
+	close();
+	return {
+		lines,
+		width: widest,
+		height
+	};
+}
 /** Lo que suma la flechita de sentido delante de la etiqueta de cada lado. */
 const LABEL_ARROW_W = 15;
 /** Separación entre los dos bloques cuando van apilados en una sola etiqueta. */
@@ -11032,14 +11109,15 @@ function edgeLabelBlockSize(block, arrow = false) {
 		longest: 0
 	};
 	const sub = {
-		lines: 0,
-		longest: 0
+		width: 0,
+		height: 0,
+		wrapped: false
 	};
 	techLines.forEach((line, i) => {
-		const mark = marks?.[i];
-		const wrapped = wrapText([!mark ? `[${line}]` : mark.policy === "denied" ? `⊘ [${line}]` : `[${line}] ${techMarkText(mark)}`, ...lineRefs?.[i] ?? []].join(" "), Math.floor(inner / TECH_CHAR_W));
-		sub.lines += wrapped.lines;
-		sub.longest = Math.max(sub.longest, wrapped.longest);
+		const row = techRow(line, marks?.[i], lineRefs?.[i], inner);
+		sub.width = Math.max(sub.width, row.width);
+		sub.height += row.height;
+		sub.wrapped ||= row.lines > 1;
 	});
 	const note = when ? wrapText(when, Math.floor(inner / LABEL_CHAR_W)) : {
 		lines: 0,
@@ -11050,8 +11128,8 @@ function edgeLabelBlockSize(block, arrow = false) {
 		longest: 0
 	};
 	const chips = chipsRow(refs, shield, inner);
-	const width = Math.min(LABEL_MAX_W, Math.max(main.longest * LABEL_CHAR_W, note.longest * LABEL_CHAR_W, todo.lines ? todo.longest * LABEL_CHAR_W + PENDING_ICON_W : 0, sub.longest * TECH_CHAR_W, chips.width) + LABEL_PAD_W + (arrow ? LABEL_ARROW_W : 0));
-	const height = (main.lines + note.lines + todo.lines) * LABEL_LINE_H + sub.lines * TECH_LINE_H + chips.lines * REFS_LINE_H + LABEL_PAD_H;
+	const width = sub.wrapped ? LABEL_MAX_W : Math.min(LABEL_MAX_W, Math.max(main.longest * LABEL_CHAR_W, note.longest * LABEL_CHAR_W, todo.lines ? todo.longest * LABEL_CHAR_W + PENDING_ICON_W : 0, sub.width, chips.width) + LABEL_PAD_W + (arrow ? LABEL_ARROW_W : 0));
+	const height = (main.lines + note.lines + todo.lines) * LABEL_LINE_H + sub.height + chips.lines * REFS_LINE_H + LABEL_PAD_H;
 	return {
 		width: Math.ceil(width),
 		height: Math.ceil(height)

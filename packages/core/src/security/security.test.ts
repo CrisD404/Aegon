@@ -107,7 +107,8 @@ describe('identificadores visibles de un flujo', () => {
     const { refs: _refs, shield: _shield, lineRefs: _lineRefs, ...plain } = parts;
     const size = edgeLabelBlockSize(parts)!;
     const before = edgeLabelBlockSize(plain)!;
-    expect(size.height).toBe(before.height + 17);
+    // El renglón de chips suma 17, y el identificador del protocolo hace 2 px más alto su renglón.
+    expect(size.height).toBe(before.height + 17 + 2);
     expect(size.width).toBeGreaterThanOrEqual(before.width);
     // Solos, los chips también hacen etiqueta.
     expect(edgeLabelBlockSize({ tech: '', techLines: [], refs: ['F-01'] })).not.toBeNull();
@@ -115,6 +116,16 @@ describe('identificadores visibles de un flujo', () => {
     const many = edgeLabelBlockSize({ tech: '', techLines: [], refs: ['FW-0142', 'FW-0143', 'FW-0144', 'FW-0145', 'FW-0146'] })!;
     expect(many.width).toBeLessThanOrEqual(200);
     expect(many.height).toBe(2 * 17 + 11);
+    // Un renglón de protocolo con puerto, dos identificadores y su política no entra en el ancho
+    // máximo: sus piezas bajan de renglón en vez de salirse de la etiqueta.
+    const short = edgeLabelBlockSize({ tech: '', techLines: ['Syslog :514'], lineRefs: [['F-03']] })!;
+    const long = edgeLabelBlockSize({ tech: '', techLines: ['Syslog :514'], lineRefs: [['F-03', 'FW-0142']], marks: [{ policy: 'disabled' }] })!;
+    expect(short).toEqual({ width: 133, height: 15 + 11 });
+    expect(long).toEqual({ width: 200, height: 15 + 13 + 11 });
+    // Con la flechita de sentido delante (ida y vuelta) hay menos lugar: baja un identificador antes.
+    expect(edgeLabelBlockSize({ tech: '', techLines: ['Syslog :514'], lineRefs: [['F-03', 'FW-0142']], marks: [{ policy: 'disabled' }] }, true)).toEqual({ width: 200, height: 15 + 15 + 11 });
+    // Un protocolo que solo no entra se parte por sus espacios.
+    expect(edgeLabelBlockSize({ tech: '', techLines: ['HTTPS :443, :8443, :9443, :10443, :11443'] })).toEqual({ width: 200, height: 2 * 13 + 11 });
     // Agrupada con otras relaciones, la flecha no dice de quién son.
     const grouped = edgeLabelParts({ relations: [rel, model.relations['fw-perimetral--sonda-monitoreo']!], implied: true });
     expect(grouped.refs).toBeUndefined();

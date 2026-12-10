@@ -679,6 +679,16 @@ export function techMarkText(mark: TechMark): string {
 }
 
 /**
+ * Lo que la etiqueta de la flecha escribe al lado de un protocolo con política propia: su condición
+ * si es condicional y, si no, la palabra sola ("deshabilitado"; el motivo queda en el detalle). De
+ * uno denegado no escribe nada: lo dice el ⊘ que lleva delante.
+ */
+export function techNote(mark: TechMark | undefined): string {
+  if (!mark || mark.policy === 'denied') return '';
+  return mark.policy === 'conditional' ? techMarkText(mark) : POLICY_LABEL[mark.policy].toLowerCase();
+}
+
+/**
  * Protocolos y puertos de una relación, un renglón por cada protocolo con puertos ("DNS :53",
  * "LDAP :389, :636"); los que no tienen puerto van juntos en el primero ("REST/JSON, HTTPS"). El que
  * no sigue la política de la flecha lo dice al lado: "Syslog :514 (deshabilitado)".
