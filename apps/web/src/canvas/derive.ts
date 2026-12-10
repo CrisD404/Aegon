@@ -594,6 +594,12 @@ export function deriveEdges(
 
 /** Puntos del trazo donde se prueba la etiqueta: primero el medio, después hacia los extremos. */
 const LABEL_SPOTS = [0.5, 0.42, 0.58, 0.34, 0.66, 0.27, 0.73, 0.2, 0.8];
+/**
+ * Si ninguno de esos queda libre se busca un lugar libre más fino y más cerca de las puntas, también
+ * del medio hacia afuera: el hueco puede ser angosto, como el que queda entre un nodo y otro que la
+ * flecha pasa por detrás.
+ */
+const FINE_SPOTS = Array.from({ length: 22 }, (_, i) => (i + 1) * 2).flatMap((d) => [(50 - d) / 100, (50 + d) / 100]);
 /** Ida y vuelta: dónde se prueba la etiqueta de la ida (del lado del destino); la de la vuelta, espejada. */
 const WAY_SPOTS = [0.7, 0.64, 0.76, 0.6, 0.8];
 /** Aire alrededor de la etiqueta al comparar con nodos y con otras etiquetas. */
@@ -602,9 +608,9 @@ const CELL = 256;
 
 /**
  * Ubica la etiqueta de cada flecha donde no tape un nodo, el título de un marco ni otra etiqueta:
- * la prueba en el medio del trazo y, si choca, la corre a lo largo de la curva. Las flechas cortas
- * eligen primero (tienen menos lugar); las largas se acomodan después. Si no hay ningún lugar
- * libre, queda donde tapa menos.
+ * la prueba en el medio del trazo y, si choca, la corre a lo largo de la curva, primero de a pasos
+ * largos y después de a pasos cortos. Las flechas cortas eligen primero (tienen menos lugar); las
+ * largas se acomodan después. Si no hay ningún lugar libre, queda donde tapa menos.
  */
 function placeEdgeLabels(model: Model, view: View, edges: RelationFlowEdge[]): void {
   const rects = new Map<Id, Rect>();
@@ -722,9 +728,8 @@ function placeEdgeLabels(model: Model, view: View, edges: RelationFlowEdge[]): v
     .sort((a, b) => a.length - b.length);
 
   for (const { edge, ends, size, sides } of candidates) {
-    const spot = (box: { width: number; height: number }, spots: readonly number[]) => {
-      let best: { t: number; rect: Rect; area: number } | null = null;
-      for (const t of spots) {
+    const spot = (box: { width: number; height: number }, spots: readonly number[], fine = false) => {
+      const at = (t: number) => {
         const p = pointOnEdge(edge.data!.shape, ends, t)!;
         const rect = {
           x: p.x - box.width / 2 - LABEL_AIR,
@@ -732,9 +737,20 @@ function placeEdgeLabels(model: Model, view: View, edges: RelationFlowEdge[]): v
           w: box.width + LABEL_AIR * 2,
           h: box.height + LABEL_AIR * 2,
         };
-        const area = covered(rect);
-        if (!best || area < best.area) best = { t, rect, area };
-        if (area === 0) break;
+        return { t, rect, area: covered(rect) };
+      };
+      let best: { t: number; rect: Rect; area: number } | null = null;
+      for (const t of spots) {
+        const tried = at(t);
+        if (!best || tried.area < best.area) best = tried;
+        if (best.area === 0) return best;
+      }
+      // El paso fino solo sirve para encontrar un lugar libre: si no lo hay, vale el menos malo de los largos.
+      if (fine) {
+        for (const t of FINE_SPOTS) {
+          const tried = at(t);
+          if (tried.area === 0) return tried;
+        }
       }
       return best;
     };
@@ -750,7 +766,7 @@ function placeEdgeLabels(model: Model, view: View, edges: RelationFlowEdge[]): v
         continue;
       }
     }
-    const best = spot(size, LABEL_SPOTS);
+    const best = spot(size, LABEL_SPOTS, true);
     if (!best) continue;
     if (best.t !== 0.5) edge.data!.labelT = best.t;
     add(best.rect);

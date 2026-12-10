@@ -148,6 +148,36 @@ describe('ubicación de etiquetas', () => {
     expect(edges.find((e) => e.id === 'a--b')!.data!.labelT).toBeDefined();
   });
 
+  it('si la flecha pasa por detrás de un nodo, la etiqueta busca el hueco que queda antes de él', () => {
+    // B tapa casi toda la flecha de A a C: el único lugar libre es angosto y está pegado a A.
+    const els: Element[] = ['a', 'b', 'c'].map((id) => ({ id, kind: 'system', name: id.toUpperCase() }));
+    const rel: Relation = { id: 'a--c', from: 'a', to: 'c', label: 'Llama' };
+    const nodes = { a: { x: 0, y: 0, w: 200, h: 80 }, b: { x: 420, y: -40, w: 780, h: 160 }, c: { x: 1300, y: 0, w: 200, h: 80 } };
+    const view: View = { id: 'v', name: 'V', level: 1, nodes };
+    const model: Model = { ...emptyModel('m', 'M'), elements: Object.fromEntries(els.map((e) => [e.id, e])), relations: { [rel.id]: rel }, views: { v: view } };
+    const [edge] = deriveEdges(model, view, none, none, none);
+    expect(overlaps(labelRect(model, view, { ...edge!, data: { ...edge!.data!, labelT: 0.2 } }), nodes.b)).toBe(true);
+    expect(edge!.data!.labelT).toBeLessThan(0.2);
+    for (const node of Object.values(nodes)) expect(overlaps(labelRect(model, view, edge!), node)).toBe(false);
+
+    // Sin ningún hueco queda donde tapa menos, como antes.
+    const wall = { x: 210, y: -40, w: 1080, h: 160 };
+    const full: View = { ...view, nodes: { ...nodes, b: wall } };
+    const [stuck] = deriveEdges({ ...model, views: { v: full } }, full, none, none, none);
+    expect(overlaps(labelRect(model, full, stuck!), wall)).toBe(true);
+    expect(stuck!.data!.labelT).toBeUndefined();
+  });
+
+  it('en la demo, la etiqueta de la web al gateway no queda detrás del balanceador', () => {
+    const model = demoModel();
+    const view = model.views['home-banking-despliegue-prod']!;
+    const edge = deriveEdges(model, view, none, none, none).find((e) => e.source === 'web-app-prod' && e.target === 'api-gateway-prod')!;
+    const rect = (id: string) => ({ x: view.nodes[id]!.x, y: view.nodes[id]!.y, ...sizeOf(model.elements[id]!, view.nodes[id]) });
+    // La flecha pasa por detrás del balanceador: en el medio y en los pasos largos lo pisa.
+    expect(overlaps(labelRect(model, view, { ...edge, data: { ...edge.data!, labelT: 0.2 } }), rect('alb-prod'))).toBe(true);
+    for (const id of ['alb-prod', 'web-app-prod', 'api-gateway-prod', 'bastion-prod']) expect(overlaps(labelRect(model, view, edge), rect(id))).toBe(false);
+  });
+
   it('la etiqueta de una flecha implícita se guarda bajo la primera relación que agrupa', () => {
     const model = demoModel();
     const landscape = model.views.landscape!;
