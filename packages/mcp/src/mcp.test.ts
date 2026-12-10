@@ -57,7 +57,7 @@ describe('servidor MCP', () => {
       [
         'add_element', 'analyze', 'connect', 'create_child_view', 'create_view', 'export', 'get_element', 'get_relation',
         'get_view', 'get_workspace', 'layout_view', 'list_elements', 'list_relations', 'list_views', 'place',
-        'remove_element', 'remove_relation', 'remove_view', 'search_catalog', 'set_edge_style', 'unplace', 'update_element',
+        'remove_element', 'remove_relation', 'remove_view', 'search_catalog', 'set_control', 'set_edge_style', 'set_note', 'set_threat', 'unplace', 'update_element',
         'update_relation', 'update_view', 'update_workspace', 'validate', 'simulate',
         'list_flows', 'get_flow', 'create_flow', 'add_flow_step', 'update_flow', 'delete_flow',
         'list_comments', 'add_comment', 'reply_comment', 'resolve_comment', 'delete_comment',
@@ -284,6 +284,17 @@ describe('despliegue', () => {
     const ingress = (await mcp.call('add_element', { kind: 'infra', name: 'Ingress', infraType: 'ingress', parent: 'ocp', addresses: ['app.example.com:443'], environments: ['qa'], view: D })).json;
     expect(ingress.element).toMatchObject({ kind: 'infra', infra: { type: 'ingress' }, addresses: ['app.example.com:443'] });
     expect((await mcp.call('add_element', { kind: 'container', name: 'X', addresses: ['1.2.3.4'] })).json.warnings.join(' ')).toContain('addresses');
+
+    // Un equipo en dos redes: una interfaz por red; la red se puede nombrar y el nombre sigue la serie.
+    await mcp.call('add_element', { kind: 'node', name: 'VLAN gestión', nodeType: 'subnet', parent: 'datacenter', addresses: ['10.50.10.0/24'], view: D });
+    const probe = (await mcp.call('add_element', { kind: 'node', name: 'Sonda', nodeType: 'vm', parent: 'datacenter', view: D, interfaces: [{ network: 'VLAN gestión', address: '10.50.10.5', gateway: '10.50.10.1' }, { name: 'mgmt', network: 'ocp' }] })).json;
+    expect(probe.element.interfaces).toEqual([{ name: 'eth0', network: 'vlan-gestion', address: '10.50.10.5', gateway: '10.50.10.1' }, { name: 'mgmt', network: 'ocp' }]);
+    expect(probe.warnings ?? []).toEqual([]);
+    const moved = (await mcp.call('update_element', { id: 'sonda', patch: { interfaces: [{ name: 'eth0', network: 'vlan-gestion', address: '10.50.99.5' }] } })).json;
+    expect(moved.element.interfaces).toHaveLength(1);
+    expect((await mcp.call('validate')).json.diagnostics.map((d: { code: string }) => d.code)).toContain('interface-address-outside');
+    await mcp.call('update_element', { id: 'sonda', patch: { interfaces: [{ name: 'eth0', network: 'vlan-gestion', address: '10.50.10.5' }] } });
+    expect((await mcp.call('add_element', { kind: 'node', name: 'Suelta', interfaces: [{ network: 'no-existe' }] })).isError).toBe(true);
 
     await mcp.call('place', { view: D, elements: ['customer'] });
     const rel = (await mcp.call('connect', { from: 'customer', to: 'ingress', protocols: ['HTTPS'], ports: [443] })).json;
@@ -587,5 +598,133 @@ describe('stdio', () => {
     const model = await modelOnDisk(root);
     expect(model.elements.notificaciones).toMatchObject({ parent: 'banking' });
     expect(model.relations['notificaciones--api']).toMatchObject({ label: 'Consulta clientes', protocols: ['rest'] });
+  });
+});
+
+describe('política de los flujos por MCP', () => {
+  it('connect y update_relation la escriben en la relación y en cada protocolo', async () => {
+    const created = (await mcp.call('connect', { from: 'web', to: 'core', label: 'Sincroniza', policy: 'conditional', when: 'Solo en la ventana de cambios', protocols: [{ id: 'https', ports: [443] }, { id: 'ssh', policy: 'denied' }] })).json;
+    expect(created).toMatchObject({ result: 'created', id: 'web--core', relation: { policy: 'conditional', when: 'Solo en la ventana de cambios', protocols: [{ id: 'https', ports: [443] }, { id: 'ssh', policy: 'denied' }] } });
+    const updated = (await mcp.call('update_relation', { id: 'web--core', patch: { policy: 'denied', when: null } })).json;
+    expect(updated.relation.policy).toBe('denied');
+    expect(updated.relation.when).toBeUndefined();
+    expect((await modelOnDisk(dir)).relations['web--core']).toMatchObject({ policy: 'denied' });
+    const bad = await mcp.call('connect', { from: 'customer', to: 'api', policy: 'bloqueado' });
+    expect(bad.isError).toBe(true);
+  });
+});
+
+describe('notas de un lienzo por MCP', () => {
+  it('set_note pone, cambia y quita una nota, y get_view las trae', async () => {
+    const made = (await mcp.call('set_note', { view: 'banking-containers', text: 'Sin salida a Internet', on: 'api', tone: 'warn' })).json;
+    expect(made).toMatchObject({ ok: true, result: 'created', id: 'nota-1', note: { element: 'api', tone: 'warn', text: 'Sin salida a Internet' }, written: ['views/banking-containers.yaml'] });
+    expect((await mcp.call('get_view', { id: 'banking-containers' })).json.notes).toEqual([{ id: 'nota-1', ...made.note }]);
+
+    const changed = (await mcp.call('set_note', { view: 'banking-containers', id: 'nota-1', text: 'Sale solo por el proxy', tone: 'neutral' })).json;
+    expect(changed.result).toBe('updated');
+    expect(changed.note).toEqual({ element: 'api', x: made.note.x, y: made.note.y, text: 'Sale solo por el proxy' });
+    expect((await mcp.call('set_note', { view: 'banking-containers', id: 'nota-1' })).json).toMatchObject({ result: 'unchanged', written: [] });
+
+    // Al sacar el elemento del lienzo, la nota queda suelta en el mismo lugar.
+    await mcp.call('unplace', { view: 'banking-containers', elements: ['api'] });
+    const loose = (await modelOnDisk(dir)).views['banking-containers']!.notes!['nota-1']!;
+    expect(loose.element).toBeUndefined();
+
+    expect((await mcp.call('set_note', { view: 'banking-containers', id: 'nota-1', remove: true })).json.result).toBe('removed');
+    expect((await modelOnDisk(dir)).views['banking-containers']!.notes).toBeUndefined();
+    expect((await mcp.call('get_view', { id: 'banking-containers' })).json.notes).toBeUndefined();
+  });
+
+  it('set_note explica lo que falta', async () => {
+    const noText = await mcp.call('set_note', { view: 'landscape' });
+    expect(noText.isError).toBe(true);
+    expect(noText.text).toContain('Falta el texto');
+    const notThere = await mcp.call('set_note', { view: 'landscape', text: 'Hola', on: 'api' });
+    expect(notThere.isError).toBe(true);
+    expect(notThere.text).toContain('no está en el lienzo');
+  });
+});
+
+describe('datos de red y pendientes por MCP', () => {
+  it('add_element, connect y update_element los escriben; analyze los lista', async () => {
+    await mcp.call('update_workspace', { patch: { environments: [{ id: 'prod', name: 'Producción' }] } });
+    const net = (await mcp.call('add_element', { kind: 'node', name: 'VLAN de servidores', nodeType: 'subnet', addresses: ['10.60.10.0/24'], vlan: 210, gateway: '10.60.10.1', pending: ['Confirmar el rango con Redes'] })).json;
+    expect(net.element).toMatchObject({ node: { type: 'subnet', vlan: 210, gateway: '10.60.10.1' }, pending: ['Confirmar el rango con Redes'] });
+    const host = (await mcp.call('add_element', { kind: 'node', name: 'Servidor de respaldo', nodeType: 'server', interfaces: [{ network: 'vlan-de-servidores', pending: ['IP por asignar'] }] })).json;
+    expect(host.element.interfaces).toEqual([{ name: 'eth0', network: 'vlan-de-servidores', pending: ['IP por asignar'] }]);
+    const rel = (await mcp.call('connect', { from: 'web', to: 'api', pending: ['Puerto por confirmar'] })).json;
+    expect(rel.relation.pending).toEqual(['Puerto por confirmar']);
+
+    const analysis = (await mcp.call('analyze', {})).json;
+    expect(analysis.summary.pending).toBe(3);
+    expect(analysis.pending.map((p: { name: string; text: string }) => `${p.name}: ${p.text}`)).toEqual([
+      'Servidor de respaldo · eth0: IP por asignar',
+      'VLAN de servidores: Confirmar el rango con Redes',
+      'Web → API: Puerto por confirmar',
+    ]);
+
+    // Al definirlo, el pendiente se quita.
+    const done = (await mcp.call('update_element', { id: 'vlan-de-servidores', patch: { pending: null } })).json;
+    expect(done.element.pending).toBeUndefined();
+    expect((await mcp.call('analyze', {})).json.summary.pending).toBe(2);
+    const bad = await mcp.call('add_element', { kind: 'node', name: 'Mala', nodeType: 'subnet', vlan: 5000 });
+    expect(bad.isError).toBe(true);
+  });
+});
+
+describe('trazabilidad por MCP', () => {
+  it('set_control y set_threat registran dónde cae cada cosa; analyze y list_relations la encuentran', async () => {
+    const control = (await mcp.call('set_control', { target: 'api', id: 'C-01', title: 'Autenticación mutua entre servicios' })).json;
+    expect(control).toMatchObject({ ok: true, result: 'created', target: { type: 'element', id: 'api' }, control: { id: 'C-01' } });
+    const rel = (await mcp.call('connect', { from: 'web', to: 'api', refs: ['F-03'], protocols: [{ id: 'https', ports: [443], refs: ['FW-0142'] }] })).json;
+    expect(rel.relation).toMatchObject({ refs: ['F-03'], protocols: [{ id: 'https', ports: [443], refs: ['FW-0142'] }] });
+
+    const threat = (await mcp.call('set_threat', { target: rel.id, id: 'T-01', title: 'Suplantación del frontend', severity: 'high', controls: ['C-01', 'C-09'] })).json;
+    expect(threat).toMatchObject({ result: 'created', target: { type: 'relation', id: rel.id }, threat: { id: 'T-01', severity: 'high', controls: ['C-01', 'C-09'] } });
+    expect(threat.warnings.join(' ')).toContain('"C-09" todavía no está declarado');
+    expect((await mcp.call('validate', {})).json.diagnostics.map((d: { code: string }) => d.code)).toContain('threat-control-missing');
+
+    // Cambia solo lo indicado.
+    const fixed = (await mcp.call('set_threat', { target: rel.id, id: 'T-01', controls: ['C-01'] })).json;
+    expect(fixed).toMatchObject({ result: 'updated', threat: { title: 'Suplantación del frontend', severity: 'high', controls: ['C-01'] }, warnings: [] });
+
+    const analysis = (await mcp.call('analyze', {})).json;
+    expect(analysis.summary).toMatchObject({ threats: 1, openThreats: 0 });
+    expect(analysis.threats[0]).toMatchObject({ id: 'T-01', name: 'Web → API', controls: ['C-01'], open: false });
+
+    const found = (await mcp.call('list_relations', { ref: 'fw-0142' })).json;
+    expect(found.relations).toHaveLength(1);
+    expect(found.relations[0]).toMatchObject({ id: rel.id, refs: ['F-03', 'FW-0142'], threats: ['T-01'] });
+    expect((await mcp.call('list_relations', { ref: 'FW-9999' })).json.total).toBe(0);
+    expect((await mcp.call('get_element', { id: 'api' })).json.element.controls).toEqual([{ id: 'C-01', title: 'Autenticación mutua entre servicios' }]);
+
+    const removed = (await mcp.call('set_threat', { target: rel.id, id: 'T-01', remove: true })).json;
+    expect(removed.result).toBe('removed');
+    expect((await mcp.call('get_relation', { id: rel.id })).json.relation.threats).toBeUndefined();
+    expect((await mcp.call('set_control', { target: 'api', id: 'C-77', remove: true })).isError).toBe(true);
+  });
+
+  it('add_element lleva la zona, las amenazas y los controles', async () => {
+    const made = (await mcp.call('add_element', { kind: 'group', name: 'Red de pagos', provider: 'network', zone: 'Restringida', threats: [{ id: 'T-05', title: 'Salida no autorizada', severity: 'medium' }], controls: [{ id: 'C-03', title: 'Sin salida a Internet' }] })).json;
+    expect(made.element).toMatchObject({ zone: 'Restringida', threats: [{ id: 'T-05' }], controls: [{ id: 'C-03' }] });
+    const listed = (await mcp.call('get_element', { id: made.id })).json.element;
+    expect(listed).toMatchObject({ zone: 'Restringida' });
+    const ignored = (await mcp.call('add_element', { kind: 'system', name: 'Otro sistema', zone: 'DMZ' })).json;
+    expect(ignored.element.zone).toBeUndefined();
+    expect(ignored.warnings.join(' ')).toContain('"zone" solo aplica');
+  });
+});
+
+describe('catálogo de despliegue por MCP', () => {
+  it('search_catalog distingue el gateway de red del de APIs y lista el bastión y el PAM', async () => {
+    const types = (await mcp.call('search_catalog', { catalog: 'infraTypes' })).json;
+    expect(types).toContainEqual({ id: 'gateway', name: 'Gateway' });
+    expect(types).toContainEqual({ id: 'api-gateway', name: 'API gateway' });
+    expect(types).toContainEqual({ id: 'bastion', name: 'Bastión / jump host' });
+    expect(types).toContainEqual({ id: 'pam', name: 'PAM' });
+    const protocols = (await mcp.call('search_catalog', { catalog: 'protocols', query: 'ldaps' })).json;
+    expect(protocols[0]).toMatchObject({ id: 'ldaps', name: 'LDAPS', group: 'identity' });
+    const made = (await mcp.call('add_element', { kind: 'infra', name: 'Bastión', infraType: 'bastion' })).json;
+    expect(made.element).toMatchObject({ infra: { type: 'bastion' } });
   });
 });

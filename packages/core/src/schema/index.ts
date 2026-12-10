@@ -69,6 +69,40 @@ export const FinOps = z.object({
 });
 export type FinOps = z.infer<typeof FinOps>;
 
+/**
+ * Datos que todavía no están definidos (`VLAN ID por confirmar`, `IP por asignar`): se ven en el
+ * lienzo y se listan aparte, para no perderlos ni inventarlos.
+ */
+const Pending = z.array(z.string().min(1));
+
+/**
+ * Identificadores visibles de algo que vive fuera del modelo: el flujo de un modelado de amenazas
+ * (`F-03`), una regla de firewall (`FW-0142`), un ticket. Van delante de la etiqueta de la flecha.
+ */
+const Refs = z.array(z.string().min(1).max(40));
+
+/** Un control de seguridad, declarado donde se aplica (el firewall, la regla, el equipo). */
+export const Control = z.object({
+  /** ID del control en el modelado de amenazas (`C-02`). */
+  id: z.string().min(1).max(40),
+  title: z.string().min(1),
+});
+export type Control = z.infer<typeof Control>;
+
+/** Una amenaza identificada sobre un elemento o una relación. */
+export const Threat = z.object({
+  /** ID de la amenaza en el modelado de amenazas (`T-07`). */
+  id: z.string().min(1).max(40),
+  title: z.string().min(1),
+  severity: Risk.optional(),
+  /** IDs de los controles que la mitigan: cada uno está en `controls` de algún elemento o relación. */
+  controls: z.array(z.string().min(1)).optional(),
+});
+export type Threat = z.infer<typeof Threat>;
+
+/** Zona de confianza de un nodo o un grupo (`Restringida`, `DMZ`): se ve en el título del marco. */
+const Zone = z.string().min(1).max(60);
+
 const baseElement = {
   id: Id,
   name: z.string().min(1),
@@ -84,6 +118,12 @@ const baseElement = {
   scope: Scope.optional(),
   /** Por defecto `live`. */
   status: Status.optional(),
+  /** Datos de este elemento que todavía faltan definir. */
+  pending: Pending.optional(),
+  /** Amenazas identificadas sobre este elemento (del modelado de amenazas). */
+  threats: z.array(Threat).optional(),
+  /** Controles de seguridad que se aplican acá. */
+  controls: z.array(Control).optional(),
   tags: z.array(z.string()).optional(),
   links: z.array(Link).optional(),
   owner: z.string().optional(),
@@ -240,6 +280,7 @@ export const Group = z.object({
   ...baseElement,
   kind: z.literal('group'),
   group: GroupDetails,
+  zone: Zone.optional(),
 });
 export type Group = z.infer<typeof Group>;
 
@@ -279,8 +320,32 @@ export const NodeDetails = z.object({
   size: z.string().optional(),
   /** Cantidad de nodos iguales (C4: "x N"). */
   instances: z.number().int().positive().optional(),
+  /** Red o subred: ID de la VLAN (802.1Q). El CIDR va en `addresses`. */
+  vlan: z.number().int().min(1).max(4094).optional(),
+  /** Red o subred: su puerta de enlace por defecto. */
+  gateway: z.string().min(1).optional(),
 });
 export type NodeDetails = z.infer<typeof NodeDetails>;
+
+/**
+ * Interfaz de red de un equipo: lo conecta a una red además de la que lo contiene (`parent`). Así
+ * una VM, un servidor o un firewall puede estar en varias redes a la vez.
+ */
+export const NetworkInterface = z.object({
+  /** Nombre corto (`eth0`, `ens192`, `port1`). */
+  name: z.string().min(1).max(40),
+  /** Red o subred (un nodo de despliegue) a la que está conectada. */
+  network: Id,
+  /** IP de la interfaz en esa red. */
+  address: z.string().min(1).optional(),
+  /** Puerta de enlace por la que sale. Sin el campo, la interfaz solo ve su red (tráfico lateral). */
+  gateway: z.string().min(1).optional(),
+  /** Datos de la interfaz que todavía faltan definir (`IP por asignar`). */
+  pending: Pending.optional(),
+});
+export type NetworkInterface = z.infer<typeof NetworkInterface>;
+
+const Interfaces = z.array(NetworkInterface);
 
 /**
  * Nodo de despliegue: algo que ejecuta o aloja software (datacenter, nube, VPC, clúster,
@@ -290,19 +355,28 @@ export const DeploymentNode = z.object({
   ...baseElement,
   kind: z.literal('node'),
   node: NodeDetails,
+  zone: Zone.optional(),
   technology: z.array(z.string()).optional(),
   addresses: Addresses.optional(),
+  /** Interfaces de red: una por cada red a la que está conectado el equipo. */
+  interfaces: Interfaces.optional(),
   /** ID del recurso en el proveedor (`vpc-0a1b…`, `i-0123…`, ARN). */
   resource: z.string().optional(),
   risk: Risk.optional(),
 });
 export type DeploymentNode = z.infer<typeof DeploymentNode>;
 
+/**
+ * `gateway` es el de red (puerta de enlace, internet o transit gateway); el de APIs es
+ * `api-gateway`. `bastion` es el salto de administración (jump host) y `pam`, la gestión de
+ * accesos privilegiados.
+ */
 export const INFRA_TYPES = [
   'firewall',
   'load-balancer',
   'dns',
   'gateway',
+  'api-gateway',
   'ingress',
   'egress',
   'nat',
@@ -313,6 +387,8 @@ export const INFRA_TYPES = [
   'cdn',
   'proxy',
   'router',
+  'bastion',
+  'pam',
   'other',
 ] as const;
 export const InfraType = z.enum(INFRA_TYPES);
@@ -325,6 +401,8 @@ export const InfraNode = z.object({
   infra: z.object({ type: InfraType }),
   technology: z.array(z.string()).optional(),
   addresses: Addresses.optional(),
+  /** Interfaces de red: una por cada red en la que tiene una pata (un firewall, un balanceador). */
+  interfaces: Interfaces.optional(),
   resource: z.string().optional(),
   risk: Risk.optional(),
 });
@@ -368,8 +446,28 @@ export type Direction = z.infer<typeof Direction>;
 
 const Port = z.number().int().min(1).max(65535);
 
-/** Un protocolo de una relación con los puertos de destino por los que va. */
-export const ProtocolUse = z.object({ id: z.string().min(1), ports: z.array(Port).min(1) });
+/**
+ * Política de un flujo: si el tráfico está abierto o no. `allowed` es lo normal y no se escribe;
+ * `optional` puede abrirse o no; `disabled` existe pero está apagado; `conditional` vale solo
+ * cuando se cumple `when`; `denied` tiene que estar bloqueado (una denegación obligatoria).
+ */
+export const POLICIES = ['allowed', 'optional', 'disabled', 'conditional', 'denied'] as const;
+export const Policy = z.enum(POLICIES);
+export type Policy = z.infer<typeof Policy>;
+
+/**
+ * Un protocolo de una relación con lo que hace falta decir de él: los puertos de destino por los
+ * que va, si no es la de la relación, su política (`policy`, con `when` para la condición) y los
+ * identificadores que son solo suyos (`refs`).
+ */
+export const ProtocolUse = z.object({
+  id: z.string().min(1),
+  ports: z.array(Port).min(1).optional(),
+  policy: Policy.optional(),
+  when: z.string().min(1).optional(),
+  /** Identificadores de este protocolo en particular (la regla de firewall que lo abre). */
+  refs: Refs.optional(),
+});
 export type ProtocolUse = z.infer<typeof ProtocolUse>;
 
 const Protocols = z.array(z.union([z.string().min(1), ProtocolUse]));
@@ -389,6 +487,8 @@ export const Relation = z.object({
   id: Id,
   from: Id,
   to: Id,
+  /** Identificadores visibles del flujo (`F-03`, `FW-0142`): van delante de la etiqueta. */
+  refs: Refs.optional(),
   label: z.string().optional(),
   description: z.string().optional(),
   /**
@@ -408,7 +508,20 @@ export const Relation = z.object({
   calls: z.number().nonnegative().optional(),
   /** Por defecto `outgoing`. */
   direction: Direction.optional(),
+  /**
+   * Política del flujo (por defecto `allowed`). Vale para toda la relación; un protocolo puede
+   * llevar la suya (`{ id: syslog, ports: [514], policy: disabled }`), que manda sobre esta.
+   */
+  policy: Policy.optional(),
+  /** Condición o motivo de la política, en una frase ("Solo en la ventana de mantenimiento"). */
+  when: z.string().min(1).optional(),
   status: Status.optional(),
+  /** Datos del flujo que todavía faltan definir (`Puerto por confirmar`). */
+  pending: Pending.optional(),
+  /** Amenazas identificadas sobre este flujo. */
+  threats: z.array(Threat).optional(),
+  /** Controles de seguridad que se aplican en este flujo. */
+  controls: z.array(Control).optional(),
   tags: z.array(z.string()).optional(),
   properties: Properties.optional(),
   extensions: Extensions.optional(),
@@ -428,6 +541,27 @@ export const NodeLayout = z.object({
   h: z.number().positive().optional(),
 });
 export type NodeLayout = z.infer<typeof NodeLayout>;
+
+/** Tono de una nota: sin valor, neutro (gris). */
+export const NOTE_TONES = ['neutral', 'accent', 'ok', 'warn', 'danger', 'violet'] as const;
+export const NoteTone = z.enum(NOTE_TONES);
+export type NoteTone = z.infer<typeof NoteTone>;
+
+/** Nota de un lienzo: un texto siempre a la vista, que también sale en la exportación. */
+export const ViewNote = z.object({
+  /**
+   * Posición en el lienzo. Con `element`, es relativa a la esquina del elemento (la nota se mueve
+   * con él); sin `element`, es absoluta.
+   */
+  x: z.number(),
+  y: z.number(),
+  /** Ancho; por defecto 220. El alto lo da el texto. */
+  w: z.number().positive().optional(),
+  element: Id.optional(),
+  text: z.string().min(1),
+  tone: NoteTone.optional(),
+});
+export type ViewNote = z.infer<typeof ViewNote>;
 
 export const EdgeShape = z.enum(['curved', 'straight', 'step']);
 export type EdgeShape = z.infer<typeof EdgeShape>;
@@ -485,6 +619,8 @@ export const View = z.object({
   nodes: z.record(Id, NodeLayout),
   /** Estilo por relación (solo para las que se apartan del default). */
   edges: z.record(Id, EdgeStyle).optional(),
+  /** Notas del lienzo: textos siempre a la vista, indexados por un ID propio del lienzo. */
+  notes: z.record(Id, ViewNote).optional(),
   /**
    * Sistemas o contenedores que este lienzo muestra abiertos en el lugar: un marco con sus hijos
    * adentro. Así un mismo lienzo puede mostrar varios niveles C4 a la vez.

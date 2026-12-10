@@ -43,8 +43,8 @@ attachments/                 # adjuntos que Aegon conserva tal cual
 | \`store\` | 1–3 | system o container | \`store: { engine, type, version, managed }\` (\`engine: other\` + \`customEngine\`), \`risk\` |
 | \`bus\` | 1–3 | system | \`bus: { broker, type, topics }\` (kafka, rabbitmq, sqs…; \`broker: other\` + \`customBroker\`), \`risk\` |
 | \`group\` | 1–3 | group | \`group: { provider: aws\\|gcp\\|azure\\|onprem\\|network\\|platform\\|other, region, account, cidr }\` |
-| \`node\` | despliegue | node | \`node: { type, provider, region, account, size, instances }\`, \`technology\`, \`addresses\`, \`resource\` |
-| \`infra\` | despliegue | node | \`infra: { type }\` (firewall, load-balancer, dns, gateway, ingress, egress, nat, vpn, link, security-group, waf, cdn, proxy, router, other), \`technology\`, \`addresses\`, \`resource\` |
+| \`node\` | despliegue | node | \`node: { type, provider, region, account, size, instances, vlan, gateway }\`, \`technology\`, \`addresses\`, \`interfaces\`, \`resource\` |
+| \`infra\` | despliegue | node | \`infra: { type }\` (firewall, load-balancer, dns, gateway, api-gateway, ingress, egress, nat, vpn, link, security-group, waf, cdn, proxy, router, bastion, pam, other), \`technology\`, \`addresses\`, \`interfaces\`, \`resource\` |
 | \`instance\` | despliegue | node | \`instance: { of, replicas }\` (\`of\`: el container, store, bus o system que despliega), \`addresses\`, \`resource\` |
 
 Campos comunes: \`name\`, \`description\` (corta), \`docs\` (Markdown), \`groups\` (IDs de grupos),
@@ -98,6 +98,20 @@ Dónde y cómo corre el software en cada ambiente (C4 deployment):
   sus instancias, salvo que el lienzo ya muestre un camino de red explícito entre ellas.
 - \`addresses\`: IPs, CIDRs, hostnames o URLs (\`10.20.30.85\`, \`banca-qa.apps.ocp.example:8080\`).
   \`resource\`: ID del recurso en el proveedor (\`vpc-0a1b…\`, \`i-0123…\`, un ARN).
+- **Datos de una red**: en un nodo \`network\` o \`subnet\`, el CIDR va en \`addresses\` y \`node\` lleva
+  \`vlan\` (1 a 4094) y \`gateway\`: \`node: { type: subnet, vlan: 110, gateway: 10.50.10.1 }\`.
+- **Lo que no se sabe se marca, no se inventa**: \`pending: [ VLAN ID por confirmar ]\` en un elemento,
+  una relación o una interfaz. Aegon lo muestra en el lienzo y lo lista en \`lint\`. Al definir el
+  dato, quitá el texto.
+- **Trazabilidad**: \`refs: [ F-03, FW-0142 ]\` en una relación (o en uno de sus protocolos) son los IDs
+  con los que el flujo se conoce afuera: el del modelado de amenazas, la regla del firewall.
+  \`threats\` (\`{ id, title, severity, controls }\`) y \`controls\` (\`{ id, title }\`) van en el elemento
+  o la relación donde caen, y \`zone\` es la zona de confianza de una red o un grupo. Usá los IDs y
+  los títulos de la fuente; no inventes amenazas ni controles.
+- \`interfaces\` (en \`node\` e \`infra\`): un equipo que está en varias redes lleva una interfaz por red,
+  \`{ name: eth1, network: <nodo red o subred>, address, gateway }\`. \`gateway\` va solo en la interfaz
+  por la que sale; sin él, esa interfaz solo ve su red. No la modeles como un elemento aparte unido
+  por una relación: el lienzo dibuja el puerto sobre el marco de la red y un cable hasta el equipo.
 - \`environments\` dice en qué ambientes existe cada nodo, infraestructura o instancia (sin el campo:
   en todos, por ejemplo un datacenter compartido). Una instancia suele ser de un solo ambiente
   (\`web-app-qa\`).
@@ -131,6 +145,11 @@ protocols: [jdbc]
   \`amqp\`, \`jdbc\`, \`sql\`, \`tds\`, \`resp\`, \`s3-api\`, \`sftp\`, \`oidc\`, \`tcp\`, \`bgp\`…). Para decir por
   qué puertos va cada uno: \`protocols: [{ id: dns, ports: [53] }, { id: ntp, ports: [123] }]\`.
   \`ports\` queda para puertos de destino sin protocolo (\`ports: [8080]\`).
+- **Política de un flujo** (\`policy\`, en la relación o en un protocolo): \`allowed\` (por defecto, no
+  se escribe), \`optional\`, \`disabled\`, \`conditional\` (con \`when: <cuándo vale>\`) o \`denied\`. Un
+  flujo que tiene que estar bloqueado **se modela**, no se omite: \`policy: denied\` en la relación
+  entera (entre dos redes, por ejemplo) o en un protocolo (\`- { id: ssh, ports: [ 22 ], policy: denied }\`).
+  Lo denegado y lo deshabilitado no cuenta como dependencia.
 - En una relación bidireccional, \`label\` y \`protocols\` son los de la ida (\`from\` → \`to\`) y
   \`back: { label, protocols }\` los de la vuelta, con los puertos por los que escucha \`from\`. El
   lienzo muestra cada sentido con lo suyo.
@@ -165,7 +184,17 @@ nodes:              # posición (esquina superior izquierda) de cada elemento ub
   payments-db: { x: 320, y: 0, w: 224, h: 120 }
 edges:              # opcional: estilo de las relaciones que se apartan del default
   payments-api--payments-db: { shape: step }
+notes:              # opcional: textos a la vista en el diagrama (salen en la exportación)
+  sin-salida: { element: payments-db, x: 240, y: 0, tone: warn, text: Sin salida a Internet }
 \`\`\`
+
+Una **nota** (\`notes\`) dice lo que el diagrama tiene que mostrar y no es un elemento ni una
+relación: una restricción ("Sin ruteo entre redes"), una decisión, algo que falta definir. Lleva
+\`text\`, \`x\`/\`y\` (relativos al elemento si tiene \`element\`, que tiene que estar en \`nodes\`) y,
+opcionales, \`w\` y \`tone\` (\`neutral\`, \`accent\`, \`ok\`, \`warn\`, \`danger\`, \`violet\`). Con la CLI:
+\`aegon note <lienzo> "<texto>" --on <elemento> --tone warn\`. No la uses para lo que tiene campo
+propio (un flujo bloqueado es \`policy: denied\`); un comentario, en cambio, es una conversación de
+revisión y no se exporta.
 
 ## Reglas
 

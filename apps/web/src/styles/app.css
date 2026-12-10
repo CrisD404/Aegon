@@ -477,3 +477,77 @@
   background: color-mix(in srgb, var(--status) 16%, transparent);
   color: var(--status);
 }
+
+/* Política de los flujos -------------------------------------------------------------------------- */
+
+.status-chip[data-policy='denied'] {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 45%, var(--line));
+  background: color-mix(in srgb, var(--danger) 9%, transparent);
+}
+
+.status-chip[data-policy='denied']:hover {
+  background: color-mix(in srgb, var(--danger) 16%, transparent);
+  color: var(--danger);
+}
+
+.status-chip:is([data-policy='optional'], [data-policy='disabled']) {
+  border-style: dashed;
+}
+
+.status-chip[data-policy='disabled'] {
+  color: var(--fg-subtle);
+}
+
+.policy-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  color: var(--fg-muted);
+}
+
+.policy-mark[data-policy='denied'] {
+  color: var(--danger);
+}
+
+.policy-mark[data-policy='disabled'] {
+  color: var(--fg-subtle);
+}
+
+/* La política de un protocolo dentro de su relación: un ícono, apagado mientras sigue a la relación. */
+.policy-dot {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: var(--radius-xs, 5px);
+  background: transparent;
+  color: var(--fg-subtle);
+  opacity: 0.55;
+  cursor: pointer;
+  transition:
+    background var(--dur-1) var(--ease-out),
+    opacity var(--dur-1) var(--ease-out);
+}
+
+.policy-dot:hover,
+.policy-dot[data-own] {
+  opacity: 1;
+  background: var(--hover);
+}
+
+.policy-dot[data-own] {
+  color: var(--fg);
+}
+
+.policy-dot[data-policy='denied'] {
+  color: var(--danger);
+  opacity: 1;
+}
+
+.policy-dot:focus-visible {
+  outline: 2px solid var(--accent-ring);
+  outline-offset: 1px;
+}

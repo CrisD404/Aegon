@@ -28,18 +28,23 @@ import { agentsMd, GITATTRIBUTES, GITIGNORE } from './agents-md.ts';
 const ORDER = {
   workspace: ['schema', 'id', 'name', 'description', 'organization', 'architect', 'code', 'version', 'date', 'defaultView', 'strictC4', 'environments', 'finops', 'extensions'],
   element: [
-    'id', 'kind', 'name', 'description', 'parent', 'groups', 'scope', 'status', 'risk', 'technology',
-    'containerType', 'role', 'store', 'bus', 'group', 'node', 'infra', 'instance', 'addresses', 'resource', 'owner',
-    'tags', 'links', 'environments', 'finops', 'load', 'properties', 'docs', 'extensions',
+    'id', 'kind', 'name', 'description', 'parent', 'groups', 'scope', 'status', 'pending', 'risk', 'zone', 'technology',
+    'containerType', 'role', 'store', 'bus', 'group', 'node', 'infra', 'instance', 'addresses', 'interfaces', 'resource', 'owner',
+    'tags', 'threats', 'controls', 'links', 'environments', 'finops', 'load', 'properties', 'docs', 'extensions',
   ],
-  relation: ['id', 'from', 'to', 'label', 'description', 'protocols', 'ports', 'direction', 'back', 'calls', 'status', 'tags', 'properties', 'extensions'],
+  relation: ['id', 'from', 'to', 'refs', 'label', 'description', 'protocols', 'ports', 'direction', 'back', 'policy', 'when', 'calls', 'status', 'pending', 'threats', 'controls', 'tags', 'properties', 'extensions'],
   back: ['label', 'protocols', 'ports'],
-  view: ['id', 'name', 'level', 'scope', 'environment', 'description', 'nodes', 'edges', 'expanded', 'folded', 'extensions'],
+  protocol: ['id', 'ports', 'policy', 'when', 'refs'],
+  threat: ['id', 'title', 'severity', 'controls'],
+  control: ['id', 'title'],
+  view: ['id', 'name', 'level', 'scope', 'environment', 'description', 'nodes', 'edges', 'notes', 'expanded', 'folded', 'extensions'],
+  note: ['element', 'x', 'y', 'w', 'tone', 'text'],
   store: ['engine', 'customEngine', 'customIcon', 'type', 'version', 'managed'],
   bus: ['broker', 'customBroker', 'customIcon', 'type', 'topics'],
   group: ['provider', 'region', 'account', 'cidr'],
-  node: ['type', 'provider', 'region', 'account', 'size', 'instances'],
+  node: ['type', 'provider', 'region', 'account', 'size', 'instances', 'vlan', 'gateway'],
   instance: ['of', 'replicas'],
+  interface: ['name', 'network', 'address', 'gateway', 'pending'],
   layout: ['x', 'y', 'w', 'h'],
   link: ['label', 'url'],
   edge: ['shape', 'hidden', 'from', 'to', 'points', 'labelAt', 'backLabelAt'],
@@ -78,6 +83,9 @@ export function canonicalElement(el: Element, environments: readonly string[] = 
   if ('group' in el && el.group) value.group = ordered(el.group, ORDER.group);
   if ('node' in el && el.node) value.node = ordered(el.node, ORDER.node);
   if ('instance' in el && el.instance) value.instance = ordered(el.instance, ORDER.instance);
+  if ('interfaces' in el && el.interfaces) value.interfaces = el.interfaces.map((i) => ordered(i, ORDER.interface));
+  if (el.threats) value.threats = el.threats.map((t) => ordered(t, ORDER.threat));
+  if (el.controls) value.controls = el.controls.map((c) => ordered(c, ORDER.control));
   if (el.links) value.links = el.links.map((l) => ordered(l, ORDER.link));
   if (el.properties) value.properties = orderedRecord(el.properties, (v) => v);
   if (el.finops) {
@@ -90,8 +98,12 @@ export function canonicalElement(el: Element, environments: readonly string[] = 
 }
 
 export function canonicalRelation(rel: Relation): Record<string, unknown> {
+  const protocols = (list: NonNullable<Relation['protocols']>) => list.map((p) => (typeof p === 'string' ? p : ordered(p, ORDER.protocol)));
   const value: Record<string, unknown> = { ...rel };
-  if (rel.back) value.back = ordered(rel.back, ORDER.back);
+  if (rel.protocols) value.protocols = protocols(rel.protocols);
+  if (rel.back) value.back = ordered({ ...rel.back, ...(rel.back.protocols ? { protocols: protocols(rel.back.protocols) } : {}) }, ORDER.back);
+  if (rel.threats) value.threats = rel.threats.map((t) => ordered(t, ORDER.threat));
+  if (rel.controls) value.controls = rel.controls.map((c) => ordered(c, ORDER.control));
   return ordered(value, ORDER.relation);
 }
 
@@ -99,6 +111,7 @@ export function canonicalView(view: View): Record<string, unknown> {
   const value: Record<string, unknown> = { ...view };
   value.nodes = orderedRecord(view.nodes, (l) => ordered(l, ORDER.layout));
   if (view.edges) value.edges = orderedRecord(view.edges, (e) => ordered(e, ORDER.edge));
+  if (view.notes) value.notes = orderedRecord(view.notes, (n) => ordered(n, ORDER.note));
   if (view.folded) value.folded = orderedRecord(view.folded, (inner) => orderedRecord(inner, (l) => ordered(l, ORDER.layout)));
   return ordered(value, ORDER.view);
 }

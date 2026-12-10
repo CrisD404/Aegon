@@ -1,8 +1,9 @@
 import { ancestorsOf, descendantsOf, sortedValues, type Model } from '../model/index.ts';
 import type { ElementKind, Id, Risk, Status } from '../schema/index.ts';
-import { relationUsage, suggestProtocols } from '../catalog/index.ts';
+import { carriesTraffic, relationPolicy, relationUsage, suggestProtocols } from '../catalog/index.ts';
 import { inEnvironment, isNetworkRelation, isProductionEnvironment, systemsInPlay, undeployedIn } from '../deployment/index.ts';
 import { validateModel, type Diagnostic } from '../rules/index.ts';
+import { findThreats, type ThreatFinding } from '../security/index.ts';
 
 /**
  * Análisis de calidad del modelo (más allá de la validación): huérfanos, ciclos de dependencias,
@@ -53,6 +54,10 @@ export interface Analysis {
     cycles: number;
     missingProtocols: number;
     hotspots: number;
+    pending: number;
+    /** Amenazas registradas en el modelo y, de esas, las altas o críticas sin control. */
+    threats: number;
+    openThreats: number;
   };
   /** Errores y advertencias de `validateModel` más reglas de estilo C4. */
   violations: Diagnostic[];
@@ -61,6 +66,39 @@ export interface Analysis {
   cycles: CycleFinding[];
   missingProtocols: MissingProtocolFinding[];
   hotspots: Hotspot[];
+  /** Datos que el modelo marca como pendientes de definir (`pending`), uno por renglón. */
+  pending: PendingFinding[];
+  /** Amenazas del modelado de amenazas: dónde cae cada una y qué controles la mitigan. */
+  threats: ThreatFinding[];
+}
+
+/** Un dato pendiente: de qué es (un elemento, una de sus interfaces o una relación) y qué falta. */
+export interface PendingFinding {
+  entity: { type: 'element' | 'relation'; id: Id };
+  /** Nombre legible: `VLAN de cajeros`, `Sonda de monitoreo · eth2`, `Sonda → Enlace`. */
+  name: string;
+  /** Interfaz del elemento a la que le falta el dato. */
+  interface?: string;
+  text: string;
+}
+
+/** Todo lo que el modelo marca como pendiente, en orden: elementos (y sus interfaces) y relaciones. */
+export function findPending(model: Model): PendingFinding[] {
+  const out: PendingFinding[] = [];
+  for (const el of sortedValues(model.elements)) {
+    const entity = { type: 'element' as const, id: el.id };
+    for (const text of el.pending ?? []) out.push({ entity, name: el.name, text });
+    if (el.kind === 'node' || el.kind === 'infra') {
+      for (const iface of el.interfaces ?? []) {
+        for (const text of iface.pending ?? []) out.push({ entity, name: `${el.name} · ${iface.name}`, interface: iface.name, text });
+      }
+    }
+  }
+  for (const rel of sortedValues(model.relations)) {
+    const name = `${model.elements[rel.from]?.name ?? rel.from} → ${model.elements[rel.to]?.name ?? rel.to}`;
+    for (const text of rel.pending ?? []) out.push({ entity: { type: 'relation', id: rel.id }, name, text });
+  }
+  return out;
 }
 
 export interface AnalyzeOptions {
@@ -82,6 +120,8 @@ export function analyzeModel(model: Model, options: AnalyzeOptions = {}): Analys
   const cycles = findCycles(model);
   const missingProtocols = findMissingProtocols(model);
   const hotspots = findHotspots(model).slice(0, options.hotspotLimit ?? 10);
+  const pending = findPending(model);
+  const threats = findThreats(model);
   return {
     summary: {
       elements: Object.keys(model.elements).length,
@@ -93,12 +133,17 @@ export function analyzeModel(model: Model, options: AnalyzeOptions = {}): Analys
       cycles: cycles.length,
       missingProtocols: missingProtocols.length,
       hotspots: hotspots.length,
+      pending: pending.length,
+      threats: threats.length,
+      openThreats: threats.filter((t) => t.open).length,
     },
     violations,
     orphans,
     cycles,
     missingProtocols,
     hotspots,
+    pending,
+    threats,
   };
 }
 
@@ -232,8 +277,8 @@ function findCycles(model: Model): CycleFinding[] {
     via.get(key)!.add(rel);
   };
   for (const rel of sortedValues(model.relations)) {
-    // Los caminos de red (despliegue) no son dependencias lógicas.
-    if (isNetworkRelation(model, rel)) continue;
+    // Los caminos de red (despliegue) no son dependencias lógicas; lo denegado o apagado, tampoco.
+    if (isNetworkRelation(model, rel) || !carriesTraffic(rel)) continue;
     add(rel.from, rel.to, rel.id);
     if (rel.direction === 'bidirectional') add(rel.to, rel.from, rel.id);
   }
@@ -313,7 +358,8 @@ function orderCycle(elements: Id[], succ: ReadonlyMap<Id, Id[]>): Id[] {
 function findMissingProtocols(model: Model): MissingProtocolFinding[] {
   const out: MissingProtocolFinding[] = [];
   for (const rel of sortedValues(model.relations)) {
-    if (rel.protocols?.length) continue;
+    // Una denegación sin protocolo niega todo: no le falta nada.
+    if (rel.protocols?.length || relationPolicy(rel) === 'denied') continue;
     const from = model.elements[rel.from];
     const to = model.elements[rel.to];
     if (!from || !to) continue;
@@ -342,7 +388,7 @@ function findHotspots(model: Model): Hotspot[] {
     }
   };
   for (const rel of Object.values(model.relations)) {
-    if (!model.elements[rel.from] || !model.elements[rel.to]) continue;
+    if (!model.elements[rel.from] || !model.elements[rel.to] || !carriesTraffic(rel)) continue;
     depend(rel.from, rel.to);
     if (rel.direction === 'bidirectional') depend(rel.to, rel.from);
   }
@@ -396,6 +442,9 @@ export function analysisDiagnostics(analysis: Analysis, model: Model): Diagnosti
   }
   for (const h of analysis.hotspots) {
     out.push({ severity: 'info', code: 'risk-hotspot', message: `Hotspot "${h.name}": ${h.reasons.join(', ')}`, entity: { type: 'element', id: h.id } });
+  }
+  for (const p of analysis.pending) {
+    out.push({ severity: 'info', code: 'pending', message: `Pendiente en ${p.name}: ${p.text}`, entity: p.entity });
   }
   return out;
 }

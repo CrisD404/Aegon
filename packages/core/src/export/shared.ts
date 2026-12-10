@@ -1,9 +1,40 @@
 import { ancestorsOf, sortedValues, type Model } from '../model/index.ts';
-import type { Element, Id, Relation, View } from '../schema/index.ts';
-import { findBroker, findEngine, findTechnology, relationTechnologyBothWays } from '../catalog/index.ts';
+import type { Element, Id, Policy, Relation, View } from '../schema/index.ts';
+import { zoneLabel } from '../security/index.ts';
+import { POLICY_LABEL, findBroker, findEngine, findTechnology, mostOpenPolicy, relationPolicy, relationTechnologyBothWays } from '../catalog/index.ts';
 import { OpError } from '../ops/index.ts';
 import { levelRank } from '../rules/hierarchy.ts';
 import type { ViewEdge } from '../ops/commands.ts';
+
+/** Una nota del lienzo para los formatos de texto: sin marcas, y con el elemento del que habla. */
+export interface ExportNote {
+  alias: string;
+  lines: string[];
+  /** Elemento al que está anclada, si se puede unir con una línea (no es un marco). */
+  link?: Id;
+  /** Marco al que está anclada: no se le puede tirar una línea, así que el texto lo nombra. */
+  frame?: Element;
+}
+
+/** Notas del lienzo, en orden, con un alias que no choca con los de los elementos. */
+export function viewNotes(model: Model, view: View, aliases: ReadonlyMap<Id, string>): ExportNote[] {
+  const taken = new Set(aliases.values());
+  return Object.entries(view.notes ?? {})
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([, note], i) => {
+      let alias = `nota${i + 1}`;
+      while (taken.has(alias)) alias += '_';
+      taken.add(alias);
+      const lines = note.text
+        .split(/\r?\n/)
+        .map((l) => l.replace(/\*\*|`/g, '').replace(/^\s*-\s+/, '• ').trim())
+        .filter(Boolean);
+      const el = note.element && view.nodes[note.element] ? model.elements[note.element] : undefined;
+      if (!el) return { alias, lines };
+      const frame = el.kind === 'node' || el.kind === 'group' || el.id === view.scope || !!view.expanded?.includes(el.id);
+      return frame ? { alias, lines, frame: el } : { alias, lines, link: el.id };
+    });
+}
 
 /** Identificadores seguros para otros lenguajes (`[A-Za-z0-9_]`, sin empezar con número), únicos. */
 export function aliasMap(model: Model, reserved: ReadonlySet<string> = new Set()): Map<Id, string> {
@@ -45,12 +76,37 @@ export function protocolsText(relations: readonly Relation[]): string {
   return [...new Set(relations.map((r) => relationTechnologyBothWays(r)).filter(Boolean))].join(', ');
 }
 
+/** Política de una línea que junta relaciones: la más abierta (si alguna pasa, la línea es normal). */
+export function edgePolicy(relations: readonly Relation[]): Policy {
+  return mostOpenPolicy(relations.map((r) => relationPolicy(r)));
+}
+
+/**
+ * Lo que no está simplemente permitido lo dice el texto, porque estos formatos no tienen un trazo
+ * para cada política: `[Denegado] Sin tránsito`, `[Condicional] Administra (solo con ticket)`.
+ */
+export function withPolicy(label: string, relations: readonly Relation[]): string {
+  const policy = edgePolicy(relations);
+  const when = relations.length === 1 ? relations[0]!.when : undefined;
+  const text = [label, when ? `(${when})` : ''].filter(Boolean).join(' ');
+  return policy === 'allowed' ? text : [`[${POLICY_LABEL[policy]}]`, text].filter(Boolean).join(' ');
+}
+
+/**
+ * Los identificadores visibles de una relación van delante de lo que hace: `F-03, FW-0142: Consulta
+ * el estado`. Solo cuando la línea es esa relación sola.
+ */
+export function withRefs(label: string, relations: readonly Relation[]): string {
+  const refs = relations.length === 1 ? (relations[0]!.refs ?? []) : [];
+  return refs.length ? [refs.join(', '), label].filter(Boolean).join(': ') : label;
+}
+
 /** Etiqueta de una relación del lienzo; las implícitas resumen las relaciones que agrupan. */
 export function edgeLabel(edge: ViewEdge): string {
   const labels = [...new Set(edge.relations.map((r) => r.label).filter((l): l is string => !!l))];
-  if (!edge.implied) return labels[0] ?? '';
-  if (labels.length <= 2) return labels.join(' / ');
-  return `${labels.slice(0, 2).join(' / ')} +${labels.length - 2}`;
+  if (!edge.implied) return withPolicy(withRefs(labels[0] ?? '', edge.relations), edge.relations);
+  if (labels.length <= 2) return withPolicy(labels.join(' / '), edge.relations);
+  return withPolicy(`${labels.slice(0, 2).join(' / ')} +${labels.length - 2}`, edge.relations);
 }
 
 /** Lienzos a exportar: uno (si se pide) o todos, con el lienzo por defecto primero. */
@@ -126,15 +182,23 @@ export function deploymentTree(model: Model, view: View): DeploymentTreeNode[] {
   return roots;
 }
 
-/** Texto de los detalles de despliegue (direcciones, recurso, tamaño). */
+/** Nombre de un marco con su zona de confianza, si la tiene: `Red de cajeros (Zona Restringida)`. */
+export function frameName(el: Element): string {
+  return (el.kind === 'group' || el.kind === 'node') && el.zone ? `${el.name} (${zoneLabel(el.zone)})` : el.name;
+}
+
+/** Texto de los detalles de despliegue (zona, direcciones, recurso, tamaño). */
 export function deploymentDetails(el: Element): string {
   const parts: string[] = [];
   if (el.kind === 'node') {
+    if (el.zone) parts.push(zoneLabel(el.zone));
     if (el.node.size) parts.push(el.node.size);
     if (el.node.instances && el.node.instances > 1) parts.push(`x${el.node.instances}`);
+    if (el.node.vlan) parts.push(`VLAN ${el.node.vlan}`);
   }
   if (el.kind === 'instance' && el.instance.replicas && el.instance.replicas > 1) parts.push(`x${el.instance.replicas}`);
   if ('addresses' in el && el.addresses?.length) parts.push(el.addresses.join(', '));
+  if (el.kind === 'node' && el.node.gateway) parts.push(`gw ${el.node.gateway}`);
   if ('resource' in el && el.resource) parts.push(el.resource);
   return parts.join(' · ');
 }

@@ -4,6 +4,9 @@ import { sampleModel } from '../test-fixtures.ts';
 import { slugify, uniqueId } from '../ids/index.ts';
 import { searchCatalog, suggestProtocols, DB_ENGINES, MESSAGE_BROKERS, TECHNOLOGIES } from '../catalog/index.ts';
 import type { Model } from '../model/index.ts';
+import { applyOps, type Op } from '../ops/index.ts';
+import { demoModel } from '../demo.ts';
+import { policyDiagnostics } from './policy.ts';
 
 describe('validateModel', () => {
   it('el modelo de ejemplo no tiene errores', () => {
@@ -83,5 +86,56 @@ describe('ids y catálogo', () => {
     // Hacia una base de datos la mensajería va al final.
     const all = suggestProtocols(pg, '', 100);
     expect(all.findIndex((p) => p.group === 'messaging')).toBeGreaterThan(all.findIndex((p) => p.group === 'web'));
+  });
+});
+
+describe('política de los flujos', () => {
+  const withOps = (ops: Op[]) => applyOps(demoModel(), ops).model;
+  const codes = (model: Model, id: string) => policyDiagnostics(model).filter((d) => d.entity?.id === id).map((d) => d.code);
+
+  it('la demo no tiene avisos', () => {
+    expect(policyDiagnostics(demoModel())).toEqual([]);
+  });
+
+  it('avisa un flujo abierto entre dos redes cuyo tránsito está denegado', () => {
+    // La demo deniega el tránsito entre la VLAN de cajeros y la de sucursales, en los dos sentidos.
+    const model = withOps([{ type: 'relation.add', relation: { id: 'cajeros--enlace-sucursales', from: 'cajeros', to: 'enlace-sucursales', protocols: [{ id: 'https', ports: [443] }] } }]);
+    const found = policyDiagnostics(model);
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ severity: 'warning', code: 'denied-transit', entity: { type: 'relation', id: 'cajeros--enlace-sucursales' } });
+    expect(found[0]!.message).toContain('VLAN de cajeros');
+    expect(found[0]!.message).toContain('Sin tránsito');
+    // Es un aviso, no un bloqueo: el modelo sigue siendo válido.
+    expect(validateModel(model).filter((d) => d.severity === 'error')).toEqual([]);
+    expect(validateModel(model).map((d) => d.code)).toContain('denied-transit');
+    // Al revés también: la denegación es bidireccional.
+    expect(codes(withOps([{ type: 'relation.add', relation: { id: 'enlace-sucursales--cajeros', from: 'enlace-sucursales', to: 'cajeros' } }]), 'enlace-sucursales--cajeros')).toEqual(['denied-transit']);
+  });
+
+  it('un flujo que no pasa no contradice la denegación', () => {
+    const add = (policy: 'denied' | 'disabled') => withOps([{ type: 'relation.add', relation: { id: 'cajeros--enlace-sucursales', from: 'cajeros', to: 'enlace-sucursales', policy } }]);
+    expect(policyDiagnostics(add('denied'))).toEqual([]);
+    expect(policyDiagnostics(add('disabled'))).toEqual([]);
+  });
+
+  it('una denegación por protocolo solo choca con ese protocolo o puerto', () => {
+    const base: Op[] = [
+      { type: 'relation.update', id: 'vlan-cajeros--vlan-sucursales', patch: { direction: null, policy: null, protocols: [{ id: 'ssh', ports: [22], policy: 'denied' }] } },
+    ];
+    const open = (protocols: Extract<Op, { type: 'relation.add' }>['relation']['protocols']) =>
+      codes(withOps([...base, { type: 'relation.add', relation: { id: 'cajeros--enlace-sucursales', from: 'cajeros', to: 'enlace-sucursales', protocols } }]), 'cajeros--enlace-sucursales');
+    expect(open([{ id: 'https', ports: [443] }])).toEqual([]);
+    expect(open([{ id: 'ssh', ports: [22] }])).toEqual(['denied-transit']);
+    expect(open([{ id: 'sftp', ports: [22] }])).toEqual(['denied-transit']);
+    // En el otro sentido no hay nada denegado.
+    expect(codes(withOps([...base, { type: 'relation.add', relation: { id: 'enlace-sucursales--cajeros', from: 'enlace-sucursales', to: 'cajeros', protocols: ['ssh'] } }]), 'enlace-sucursales--cajeros')).toEqual([]);
+  });
+
+  it('avisa una condición que no dice cuándo vale', () => {
+    expect(codes(withOps([{ type: 'relation.update', id: 'equipo-redes--fw-perimetral', patch: { when: null } }]), 'equipo-redes--fw-perimetral')).toEqual(['conditional-without-when']);
+    const perProtocol = withOps([{ type: 'relation.update', id: 'sonda-monitoreo--cajeros', patch: { protocols: [{ id: 'snmp', ports: [161], policy: 'conditional' }] } }]);
+    expect(codes(perProtocol, 'sonda-monitoreo--cajeros')).toEqual(['conditional-without-when']);
+    const said = withOps([{ type: 'relation.update', id: 'sonda-monitoreo--cajeros', patch: { protocols: [{ id: 'snmp', ports: [161], policy: 'conditional', when: 'En horario bancario' }] } }]);
+    expect(codes(said, 'sonda-monitoreo--cajeros')).toEqual([]);
   });
 });

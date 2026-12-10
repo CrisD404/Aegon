@@ -1,9 +1,9 @@
 import { parseArgs, type ParseArgsConfig } from 'node:util';
 import { resolve } from 'node:path';
-import { OpError, RISKS, STATUSES, type Risk, type Status } from '@aegon/core';
+import { OpError, POLICIES, RISKS, STATUSES, type Policy, type Risk, type Status } from '@aegon/core';
 import { lint, validate } from './commands/check.ts';
 import { diff } from './commands/diff.ts';
-import { add, connect, layout } from './commands/edit.ts';
+import { add, connect, control, layout, note, threat } from './commands/edit.ts';
 import { exportCommand, exportFlowCommand } from './commands/export.ts';
 import { comments, flow, flows } from './commands/flows.ts';
 import { init } from './commands/init.ts';
@@ -42,6 +42,13 @@ function oneOf<T extends string>(v: Values[string], allowed: readonly T[], name:
   if (typeof v !== 'string') return undefined;
   if (!(allowed as readonly string[]).includes(v)) throw new UsageError(`--${name} inválido "${v}": usá ${allowed.join(', ')}`);
   return v as T;
+}
+
+/** `eth0:vlan-gestion:10.50.10.5:10.50.10.1` → la interfaz (IP y puerta de enlace son opcionales). */
+function parseInterface(text: string): { name: string; network: string; address?: string; gateway?: string } {
+  const [name, network, address, gateway, ...rest] = text.split(':').map((s) => s.trim());
+  if (!name || !network || rest.length) throw new UsageError(`--interface inválida "${text}": usá nombre:red[:ip[:gateway]]`);
+  return { name, network, ...(address ? { address } : {}), ...(gateway ? { gateway } : {}) };
 }
 
 async function openWorkspace(io: Io, values: Values): Promise<Workspace> {
@@ -114,14 +121,21 @@ Despliegue:
   --size <tamaño>          Nodo: tamaño o tipo de instancia (m5.2xlarge)
   --instances <n>          Nodo: cantidad de nodos iguales
   --account <cuenta>       Nodo: cuenta, suscripción o proyecto
-  --infra-type <tipo>      Infraestructura: firewall, load-balancer, dns, gateway, ingress, egress, nat, vpn, link…
+  --zone <zona>            Nodo o grupo: zona de confianza ("Restringida", "DMZ"); se ve en el título del marco
+  --vlan <n>               Red o subred: ID de la VLAN (1 a 4094). El CIDR va en --addresses
+  --gateway <ip>           Red o subred: su puerta de enlace por defecto
+  --infra-type <tipo>      Infraestructura: firewall, load-balancer, dns, gateway, api-gateway, bastion, pam, vpn, link…
   --of <id>                Instancia: el container, store, bus o system que despliega (el nombre es opcional)
   --replicas <n>           Instancia: réplicas
   --addresses <a,b>        IPs, CIDRs, hosts o URLs
+  --interface <n:red[:ip[:gw]]>  Nodo o infraestructura: interfaz en otra red (repetible).
+                           eth0:vlan-gestion:10.50.10.5:10.50.10.1 (sin gateway, solo ve su red)
   --resource <id>          ID del recurso en el proveedor (vpc-…, i-…, ARN)
   --env <a,b>              Ambientes donde existe
   --external               Elemento externo (fuera de la organización)
   --status <estado>        planned (nuevo), live, changing (se modifica), deprecated (se da de baja), retired
+  --pending <texto>        Un dato que todavía falta definir ("VLAN ID por confirmar"); repetible.
+                           Se ve en el lienzo y lo lista "aegon lint"
   --risk <riesgo>          low, medium, high, critical
   --group <id>             Grupo al que pertenece (repetible)
   --tags <a,b>  --owner <equipo>`,
@@ -144,10 +158,15 @@ Despliegue:
       size: { type: 'string' },
       instances: { type: 'string' },
       account: { type: 'string' },
+      zone: { type: 'string' },
+      vlan: { type: 'string' },
+      gateway: { type: 'string' },
+      pending: { type: 'string', multiple: true },
       'infra-type': { type: 'string' },
       of: { type: 'string' },
       replicas: { type: 'string' },
       addresses: { type: 'string' },
+      interface: { type: 'string', multiple: true },
       resource: { type: 'string' },
       env: { type: 'string' },
       external: { type: 'boolean' },
@@ -186,10 +205,15 @@ Despliegue:
           size: str(v.size),
           instances: num(v.instances, 'instances'),
           account: str(v.account),
+          zone: str(v.zone),
+          vlan: num(v.vlan, 'vlan'),
+          gateway: str(v.gateway),
+          pending: Array.isArray(v.pending) ? (v.pending as string[]) : undefined,
           infraType: str(v['infra-type']),
           of: str(v.of),
           replicas: num(v.replicas, 'replicas'),
           addresses: list(v.addresses as string | undefined),
+          interfaces: Array.isArray(v.interface) ? v.interface.map(parseInterface) : undefined,
           resource: str(v.resource),
           environments: list(v.env as string | undefined),
           external: !!v.external,
@@ -210,13 +234,21 @@ Despliegue:
   -l, --label <texto>      Qué hace la relación ("Lee y escribe", "Publica pagos")
   -d, --description <txt>  Descripción larga
   -p, --protocols <a,b>    Protocolos del catálogo (https, rest, grpc, kafka, jdbc…). Cada uno puede
-                           llevar sus puertos: dns:53,ntp:123,ldap:389/636
+                           llevar sus puertos (dns:53,ntp:123,ldap:389/636) y su política, si no es
+                           la de la relación: https:443,syslog:514=disabled,ssh:22=denied
+  --refs <a,b>             Identificadores visibles del flujo (F-03, FW-0142): van delante de la etiqueta.
+                           Los de un solo protocolo van pegados a él con numeral: https:443#FW-0142
   --ports <a,b>            Puertos de destino sin protocolo (8080). Si coinciden con el puerto
                            habitual de un protocolo (53 con dns), se muestran junto a ese
   --bidirectional          La comunicación va en ambos sentidos
   --back-label <texto>     Qué hace en el otro sentido (de <hasta> hacia <desde>)
   --back-protocols <a,b>   Protocolos del otro sentido, con los puertos por los que escucha <desde>:
                            smb:445. Con cualquiera de los dos, la relación queda bidireccional
+  --policy <política>      optional (puede abrirse o no), disabled (existe, está apagado),
+                           conditional (vale si se cumple --when) o denied (tiene que estar
+                           bloqueado). Sin la opción, el flujo está permitido
+  --when <texto>           Condición o motivo de la política ("Solo en la ventana de mantenimiento")
+  --pending <texto>        Un dato del flujo que todavía falta definir ("Puerto por confirmar"); repetible
   --status <estado>        planned (nuevo), live, changing (se modifica), deprecated (se da de baja), retired
 
 Si ya existe la relación al revés, se vuelve bidireccional y lo indicado queda como su vuelta; si ya
@@ -225,10 +257,14 @@ existe, se completa con lo indicado.`,
       label: { type: 'string', short: 'l' },
       description: { type: 'string', short: 'd' },
       protocols: { type: 'string', short: 'p' },
+      refs: { type: 'string' },
       ports: { type: 'string' },
       bidirectional: { type: 'boolean' },
       'back-label': { type: 'string' },
       'back-protocols': { type: 'string' },
+      policy: { type: 'string' },
+      when: { type: 'string' },
+      pending: { type: 'string', multiple: true },
       status: { type: 'string' },
     },
     run: async (io, pos, v) => {
@@ -242,6 +278,7 @@ existe, se completa con lo indicado.`,
           to: pos[1]!,
           label: str(v.label),
           description: str(v.description),
+          refs: list(v.refs as string | undefined),
           protocols: list(v.protocols as string | undefined),
           ports: list(v.ports as string | undefined)?.map((p) => {
             const n = Number(p.replace(/^:/, ''));
@@ -250,10 +287,80 @@ existe, se completa con lo indicado.`,
           }),
           direction: v.bidirectional ? 'bidirectional' : undefined,
           back: { label: str(v['back-label']), protocols: list(v['back-protocols'] as string | undefined) },
+          policy: oneOf<Policy>(v.policy, POLICIES, 'policy'),
+          when: str(v.when),
+          pending: Array.isArray(v.pending) ? (v.pending as string[]) : undefined,
           status: oneOf<Status>(v.status, STATUSES, 'status'),
         },
         { json: !!v.json },
       );
+    },
+  },
+  note: {
+    usage: 'note <lienzo> [texto]',
+    summary: 'Pone una nota en un lienzo: un texto siempre a la vista, que también sale al exportar',
+    help: `Opciones:
+  --on <elemento>          El elemento del que habla: la nota queda anclada a él y se mueve con él
+                           (adentro si es un nodo o un grupo; al lado, unida por una línea, si no)
+  --at <x,y>               Posición en el lienzo (con negativos, --at=-200,900). Sin la opción, un lugar libre
+  --tone <tono>            neutral (gris, por defecto), accent (azul), ok (verde), warn (ámbar),
+                           danger (rojo) o violet
+  --width <px>             Ancho de la nota (220 por defecto); el alto lo da el texto
+  --id <nota>              Cambia esa nota en vez de crear una (el texto es opcional)
+  --remove                 Quita la nota indicada con --id
+
+El texto admite **negrita**, \`código\`, listas con "-" y saltos de línea.`,
+    options: { on: { type: 'string' }, at: { type: 'string' }, tone: { type: 'string' }, width: { type: 'string' }, id: { type: 'string' }, remove: { type: 'boolean' } },
+    run: async (io, pos, v) => {
+      if (pos.length < 1 || pos.length > 2) throw new UsageError('Uso: aegon note <lienzo> [texto]');
+      const at = str(v.at)?.split(',').map((n) => Number(n.trim()));
+      if (at && (at.length !== 2 || at.some((n) => !Number.isFinite(n)))) throw new UsageError('--at tiene que ser x,y (por ejemplo 120,340)');
+      return note(
+        io,
+        await openWorkspace(io, v),
+        { view: pos[0]!, text: pos[1], on: str(v.on), at: at ? { x: at[0]!, y: at[1]! } : undefined, tone: str(v.tone), width: num(v.width, 'width'), id: str(v.id), remove: !!v.remove },
+        { json: !!v.json },
+      );
+    },
+  },
+  threat: {
+    usage: 'threat <dónde> <id> [título]',
+    summary: 'Registra, cambia o quita una amenaza de un elemento o una relación',
+    help: `<dónde> es un elemento (ID o nombre) o una relación (su ID: origen--destino). <id> es el de la
+amenaza en el modelado de amenazas (T-07). Si ya existe ahí, cambia solo lo indicado.
+
+Opciones:
+  --severity <s>           low, medium, high o critical
+  --controls <a,b>         IDs de los controles que la mitigan (C-02,C-05). Cada control se declara
+                           donde se aplica, con "aegon control"
+  --remove                 Quita esa amenaza
+
+El lienzo muestra un escudo con la cantidad de amenazas, en rojo si alguna alta o crítica no tiene control.`,
+    options: { severity: { type: 'string' }, controls: { type: 'string' }, remove: { type: 'boolean' } },
+    run: async (io, pos, v) => {
+      if (pos.length < 2 || pos.length > 3) throw new UsageError('Uso: aegon threat <dónde> <id> [título]');
+      return threat(
+        io,
+        await openWorkspace(io, v),
+        { target: pos[0]!, id: pos[1]!, title: pos[2], severity: oneOf<Risk>(v.severity, RISKS, 'severity'), controls: list(v.controls as string | undefined), remove: !!v.remove },
+        { json: !!v.json },
+      );
+    },
+  },
+  control: {
+    usage: 'control <dónde> <id> [título]',
+    summary: 'Declara, cambia o quita un control de seguridad donde se aplica',
+    help: `<dónde> es el elemento (ID o nombre) o la relación (su ID: origen--destino) donde el control se
+aplica: el firewall, la regla, el equipo. <id> es el del control (C-02); las amenazas lo apuntan
+con "aegon threat ... --controls C-02", estén donde estén. El mismo control puede declararse en
+varios lugares.
+
+Opciones:
+  --remove                 Quita ese control de ahí`,
+    options: { remove: { type: 'boolean' } },
+    run: async (io, pos, v) => {
+      if (pos.length < 2 || pos.length > 3) throw new UsageError('Uso: aegon control <dónde> <id> [título]');
+      return control(io, await openWorkspace(io, v), { target: pos[0]!, id: pos[1]!, title: pos[2], remove: !!v.remove }, { json: !!v.json });
     },
   },
   layout: {

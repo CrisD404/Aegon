@@ -50,8 +50,46 @@ desde los esquemas zod de `@aegon/core`).
 | `instance` | despliegue | `node` | `instance: { of, replicas }`, `addresses`, `resource` |
 
 Campos comunes: `name`, `description`, `docs` (Markdown), `groups`, `scope` (`internal` por
-defecto, `external`), `status`, `tags`, `owner`, `links`, `properties`, `extensions`. `risk` aplica
-a todo menos actores y grupos.
+defecto, `external`), `status`, `pending`, `threats`, `controls`, `tags`, `owner`, `links`,
+`properties`, `extensions`. `risk` aplica a todo menos actores y grupos; `zone`, a nodos y grupos.
+
+**Datos pendientes.** `pending` es la lista de datos que todavía no están definidos, cada uno en una
+frase: `pending: [ VLAN ID por confirmar, Dueño de la red ]`. Lo llevan los elementos, las
+relaciones y las interfaces de red. Lo que no se sabe **se marca, no se inventa**: el lienzo lo
+muestra en ámbar con un reloj (en la tarjeta o el marco, en el puerto de la interfaz o en la
+etiqueta de la flecha), la exportación lo explica en la leyenda, y el panel Salud, `aegon lint` y
+`analyze` listan todos los pendientes del modelo. No es un aviso ni un error: al definir el dato,
+se quita el texto.
+
+**Trazabilidad con un modelado de amenazas.** Para leer el diagrama contra un modelado de amenazas,
+los elementos y las relaciones registran las amenazas que les caen y los controles que aplican:
+
+```yaml
+# model/elements/sonda-monitoreo.yaml
+threats:                     # amenazas que caen sobre este elemento
+  - id: T-07
+    title: Movimiento lateral entre redes a través de la sonda
+    severity: high           # low | medium | high | critical (opcional)
+    controls: [ C-02, C-05 ] # los controles que la mitigan, por ID
+controls:                    # controles que se aplican acá
+  - id: C-02
+    title: Sin ruteo entre interfaces
+```
+
+- `threats` y `controls` van en cualquier elemento y en cualquier relación. Un control se declara
+  donde se aplica y la amenaza lo nombra por su ID, esté donde esté: los IDs de los controles valen
+  para todo el modelo, y el mismo control puede aplicarse en varios lugares.
+- `zone` (en `node` y `group`) es la zona de confianza de una red, una subred o un grupo:
+  `zone: Restringida`. Se ve en el título del marco.
+- Los identificadores de un flujo (`refs`) están en [Relaciones](#relaciones).
+
+El lienzo muestra un escudo con la cantidad de amenazas (en la tarjeta, en el título del marco o en
+la etiqueta de la flecha): rojo si una amenaza alta o crítica no tiene ningún control, y verde, con
+la cantidad de controles, donde solo se aplican controles. El detalle se lee y se edita en el
+inspector (Seguridad en un elemento, Trazabilidad en una relación) y la exportación explica las
+marcas en la leyenda. `aegon lint` y `analyze` listan todas las amenazas, con dónde cae cada una y
+sus controles. No reemplaza al documento de modelado de amenazas: es el índice que lo une con el
+diagrama.
 
 `status` dice qué pasa con el elemento (o la relación) y es lo que el lienzo pinta como nuevo o
 modificado:
@@ -121,7 +159,7 @@ protocols: [ jdbc ]
   `graphql`, `websocket`, `sse`, `soap`, `webhook`), mensajería (`kafka`, `amqp`, `jms`, `mqtt`,
   `nats`, `pulsar`, `stomp`), acceso a datos (`jdbc`, `sql`, `odbc`, `mongodb-wire`, `resp`, `cql`,
   `bolt`, `s3-api`, `search-api`, `dynamodb-api`), archivos (`sftp`, `ftps`, `smb`, `nfs`),
-  identidad (`oauth2`, `oidc`, `saml`, `ldap`, `kerberos`), correo (`smtp`, `imap`) y red (`tcp`,
+  identidad (`oauth2`, `oidc`, `saml`, `ldap`, `ldaps`, `kerberos`), correo (`smtp`, `imap`) y red (`tcp`,
   `udp`, `ssh`, `dns`, `vpn`). La app sugiere primero los que encajan con el destino (JDBC hacia
   PostgreSQL, Kafka hacia un bus Kafka, HTTPS/REST hacia una API).
 - **Cada protocolo con sus puertos.** Una entrada de `protocols` es el ID (`https`) o, para decir
@@ -139,6 +177,25 @@ protocols: [ jdbc ]
 
   La flecha muestra un renglón por cada uno (`[DNS :53]`, `[LDAP :389, :636]`) y los que no tienen
   puerto van juntos (`[REST/JSON, HTTPS]`).
+- **Identificadores visibles (`refs`).** Los IDs con los que el flujo se conoce fuera del diagrama:
+  el del flujo en el modelado de amenazas, la regla del firewall, el ticket del cambio. Van en la
+  relación o, si son de un solo protocolo, en ese protocolo:
+
+  ```yaml
+  from: equipo-redes
+  to: fw-perimetral
+  refs: [ F-01 ]
+  label: Administra la sonda
+  protocols:
+    - id: https
+      ports: [ 8443 ]
+      refs: [ FW-0142 ]    # la regla que abre este puerto
+  ```
+
+  La flecha los muestra como chips delante de la etiqueta (`F-01`) y al lado del renglón de su
+  protocolo (`[HTTPS :8443] FW-0142`); los formatos de texto, como `F-01: Administra la sonda` y
+  `HTTPS :8443 (FW-0142)`. Cada uno es un texto corto (hasta 40 caracteres), sin formato fijo. Una
+  relación también lleva `threats` y `controls`, como un elemento.
 - En una relación bidireccional, `protocols` y `label` son los de la **ida** (de `from` hacia `to`) y
   el bloque `back` lleva los de la **vuelta** (de `to` hacia `from`), con los puertos por los que
   escucha `from`:
@@ -161,6 +218,44 @@ protocols: [ jdbc ]
   El lienzo dibuja una sola línea con doble punta y una etiqueta por sentido, cada una cerca de la
   punta a la que apunta y con una flechita que dice hacia dónde va (si la flecha es corta, van
   apiladas). `back` solo cuenta con `direction: bidirectional`.
+- **Política de un flujo.** `policy` dice si el tráfico está abierto: `allowed` (por defecto, no se
+  escribe), `optional` (puede abrirse o no), `disabled` (existe pero está apagado), `conditional`
+  (vale solo si se cumple `when`) o `denied` (tiene que estar bloqueado). `when` es un texto libre:
+  la condición de un flujo condicional, o el motivo de los demás. Va en la relación o en un
+  protocolo; el protocolo que no dice nada sigue a su relación:
+
+  ```yaml
+  # model/relations/sonda-monitoreo--cajeros.yaml
+  label: Consulta el estado
+  protocols:
+    - id: snmp
+      ports: [ 161 ]
+    - id: ssh
+      ports: [ 22 ]
+      policy: denied        # SNMP pasa, SSH no
+  ```
+
+  ```yaml
+  # model/relations/vlan-cajeros--vlan-sucursales.yaml: una denegación entera
+  from: vlan-cajeros
+  to: vlan-sucursales
+  label: Sin tránsito
+  direction: bidirectional
+  policy: denied
+  ```
+
+  ```yaml
+  policy: conditional
+  when: Solo con un cambio aprobado
+  ```
+
+  La flecha se dibuja como su protocolo más abierto: denegada va en rojo, cortada y termina en ⊘ en
+  vez de punta; deshabilitada, gris y apagada; opcional, fina y punteada; condicional, normal con
+  la condición en cursiva. El protocolo que no sigue a su flecha lo dice en su renglón
+  (`⊘ [SSH :22]`, `[Syslog :514] deshabilitado`). La leyenda del lienzo y la de la exportación
+  suman las que aparecen. Lo denegado y lo deshabilitado **no es una dependencia**: no cuenta para
+  los ciclos, el riesgo concentrado, el simulador de carga ni el aviso de tráfico sin cifrar. Una
+  denegación entre dos redes (o dos nodos cualesquiera) vale para todo lo que tienen adentro.
 - `ports` son los puertos de destino **sin protocolo asignado** (`ports: [ 8080 ]`). Si la relación
   tiene un solo protocolo son suyos (`[HTTPS :443, :80]`); con varios, cada puerto se muestra con el
   protocolo que lo usa habitualmente (53 con `dns`, 123 con `ntp`) y lo que no se puede asignar
@@ -191,8 +286,31 @@ edges:              # solo las relaciones con estilo distinto del default
   # labelAt: etiqueta movida a mano, a qué altura del trazo va (0 = origen, 1 = destino);
   # backLabelAt: lo mismo para la etiqueta de la vuelta de una relación bidireccional
   payments-api--gateway: { labelAt: 0.25 }
+notes:              # textos a la vista en el diagrama, que también salen en la exportación
+  sin-salida: { element: payments-db, x: 240, y: 0, tone: warn, text: Sin salida a Internet }
 expanded: [ payments-api ]   # abiertos en el lugar: un marco con sus hijos adentro
 ```
+
+**Flechas y títulos de los marcos.** Una flecha que entra por arriba a un marco (un nodo, un grupo)
+no pasa por encima de su título: el lienzo la dobla sola para que entre al costado. No se guarda
+nada en el archivo, y vale mientras la flecha no tenga recorrido a mano ni puntas fijas (`points`,
+`from`, `to`): la que se acomodó a mano queda como se la dejó.
+
+**Notas.** Una nota es un recuadro de texto que el lienzo muestra siempre y que sale en el PNG y el
+PDF: para lo que el diagrama tiene que decir y no es un elemento ni una relación ("Sin ruteo entre
+redes", "Pendiente de definir con Redes"). A diferencia de un [comentario](#comentarios), que es una
+conversación de revisión y no se exporta, la nota es parte del diagrama.
+
+| Campo | |
+|---|---|
+| `text` | El texto. Admite `**negrita**`, `código`, listas con `-` y saltos de línea |
+| `x`, `y` | Esquina superior izquierda. Con `element`, relativa a la esquina de ese elemento |
+| `element` | Opcional: el elemento del que habla, que tiene que estar en `nodes`. La nota se mueve con él. Dentro de un marco (un nodo, un grupo, algo abierto) va adentro; junto a otro elemento, una línea punteada los une |
+| `w` | Opcional: ancho en px (220 por defecto). El alto lo da el texto |
+| `tone` | Opcional: `neutral` (gris, por defecto), `accent` (azul), `ok` (verde), `warn` (ámbar), `danger` (rojo) o `violet` |
+
+Si el elemento de una nota sale del lienzo o se borra, la nota queda suelta en el mismo lugar. Las
+exportaciones de texto la llevan como un recuadro aparte (Mermaid) o una nota (C4-PlantUML).
 
 **Varios niveles en un lienzo.** El nivel no limita lo que un lienzo muestra: `level` dice de dónde
 parte (y, en L2 y L3, qué elemento es su marco). `expanded` lista los sistemas o contenedores que
@@ -216,12 +334,19 @@ Un lienzo `level: deployment` muestra dónde corre el software en **un ambiente*
 (`environment`, un ID de `environments` del manifiesto) y, opcionalmente, de un sistema (`scope`).
 Es el diagrama de despliegue de C4:
 
-- **Nodos** (`kind: node`): lo que aloja software. `node.type` es `datacenter`, `cloud` (nube o
+- **Nodos** (`kind: node`): lo que aloja software. Su marco muestra el nombre, el tipo, sus
+  direcciones y, si tiene, la `description` (hasta dos renglones).
+- **Datos de una red.** En un nodo `network` o `subnet`, el CIDR va en `addresses` y `node` lleva
+  `vlan` (el ID de la VLAN, de 1 a 4094) y `gateway` (su puerta de enlace por defecto):
+  `node: { type: subnet, vlan: 110, gateway: 10.50.10.1 }`. El marco dice `Subred · VLAN 110` y
+  `10.50.10.0/24 · gw 10.50.10.1`. `node.type` es `datacenter`, `cloud` (nube o
   cuenta), `region`, `zone`, `network` (VPC/VNet), `subnet`, `cluster`, `namespace`, `server`, `vm`,
   `runtime`, `device` u `other`. Se anidan con `parent` y se dibujan como marcos.
 - **Infraestructura** (`kind: infra`): por donde pasa el tráfico. `infra.type` es `firewall`,
-  `load-balancer`, `dns`, `gateway`, `ingress`, `egress`, `nat`, `vpn`, `link` (enlace dedicado),
-  `security-group`, `waf`, `cdn`, `proxy`, `router` u `other`.
+  `load-balancer`, `dns`, `gateway` (el de red: puerta de enlace, internet o transit gateway),
+  `api-gateway`, `ingress`, `egress`, `nat`, `vpn`, `link` (enlace dedicado), `security-group`,
+  `waf`, `cdn`, `proxy`, `router`, `bastion` (bastión o jump host), `pam` (gestión de accesos
+  privilegiados) u `other`.
 - **Instancias** (`kind: instance`): un container, store, bus o system desplegado en un nodo
   (`instance.of`), con `replicas`. En el lienzo toman el color y el ícono de lo que despliegan.
 - `addresses` (IPs, CIDRs, hosts, URLs) y `resource` (`vpc-…`, `i-…`, un ARN) se muestran en los
@@ -246,6 +371,45 @@ nodes:
   alb-qa: { x: 2280, y: 308 }
   web-monitoreo-qa: { x: 2740, y: 436 }
 ```
+
+**Equipos en varias redes.** Un elemento tiene un solo `parent`, pero una VM, un servidor o un
+firewall puede estar conectado a varias redes. Cada conexión es una entrada de `interfaces` (en
+`node` e `infra`):
+
+```yaml
+# model/elements/sonda-monitoreo.yaml
+id: sonda-monitoreo
+kind: node
+name: Sonda de monitoreo
+parent: dc-central
+node:
+  type: vm
+interfaces:
+  - name: eth0
+    network: vlan-gestion
+    address: 10.50.10.5
+    gateway: 10.50.10.1
+  - name: eth1
+    network: vlan-cajeros
+    address: 10.50.20.5
+```
+
+- `name` es el de la interfaz (`eth0`, `ens192`, `port1`) y `network`, el nodo red o subred al que
+  está conectada. `address` es su IP en esa red.
+- `gateway` va solo en la interfaz por la que el equipo sale a otras redes. Sin él, esa interfaz
+  solo ve su red (tráfico lateral). Si es la puerta de enlace de la red (`node.gateway`) y la red
+  está en el lienzo, el puerto dice solo `→ gw`: la dirección ya está en el marco de la red.
+- `pending` marca lo que falta de la interfaz (`pending: [ IP por asignar ]`): el puerto lo muestra
+  en ámbar en lugar del dato.
+- En el lienzo cada interfaz es un **puerto**: una píldora con su nombre y su IP enchufada al borde
+  del marco de la red, del lado del equipo, y un cable fino hasta él. No es una relación: no lleva
+  punta ni protocolo. Si el equipo ya está dentro de esa red, o la red no está en el lienzo, el
+  puerto va sobre el borde del propio equipo.
+- Una flecha hacia el equipo termina en el puerto de la red que comparte con el otro extremo; si
+  no comparten ninguna, en el de la interfaz que tiene `gateway`. Cuando no hay una sola
+  respuesta, llega al equipo.
+- Al eliminar una red, las interfaces que estaban en ella se quitan. Al copiar un despliegue a otro
+  ambiente, las interfaces siguen a la copia de su red, sin IP ni puerta de enlace.
 
 **Relaciones en el despliegue.** Las relaciones entre contenedores no se repiten: Aegon las
 proyecta solas sobre las instancias del lienzo. Si el lienzo ya muestra un **camino de red**
@@ -287,8 +451,22 @@ nivel, el ambiente y el sistema.
     componente en un lienzo de contexto). Apagado por defecto.
   - Containers o componentes sin padre, e instancias fuera de un nodo.
   - Elementos que valen en ambientes donde su nodo no existe.
+  - Interfaces de red: una IP o una puerta de enlace fuera del CIDR de su red, más de una interfaz
+    con puerta de enlace, dos con el mismo nombre, o una red que no existe en los ambientes del
+    equipo. Una interfaz en una red que no existe o que no es un nodo es un error.
+  - Datos de una red: una puerta de enlace (`node.gateway`) fuera del CIDR de la red
+    (`network-gateway-outside`).
+  - Política de los flujos: un flujo abierto entre dos cosas que están dentro de dos redes (o
+    nodos) cuyo tránsito está denegado, para todo o para ese protocolo o puerto
+    (`denied-transit`), y un flujo `conditional` que no dice cuándo vale (`conditional-without-when`).
+  - Una nota anclada a un elemento que su lienzo no ubica (`note-anchor-missing`).
+  - Amenazas: una que nombra un control que nadie declara (`threat-control-missing`) y una alta o
+    crítica sin ningún control (`threat-uncontrolled`).
   - Elementos que no están en ningún lienzo.
 - `aegon lint` y `analyze` suman:
+  - Los datos pendientes (`pending`) de elementos, interfaces y relaciones, en una lista aparte.
+    No cuentan como avisos.
+  - Las amenazas del modelo (`threats`), con dónde cae cada una y sus controles, en otra lista.
   - Tráfico sin cifrar (HTTP o puerto 80).
   - Contenedores sin instancia en un ambiente que tiene lienzo de despliegue.
   - Réplica única: algo propio de riesgo alto o crítico que en producción corre con una sola

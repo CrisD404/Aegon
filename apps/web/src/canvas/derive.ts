@@ -6,14 +6,14 @@ import {
   descendantsOf,
   edgeLabelSize,
   edgeLabelSizes,
-  findTechnology,
   indexOf,
   isExpandedInView,
   isFrameInView,
   isNetworkRelation,
   mergedStatus,
-  NODE_TYPE_LABEL,
+  mostOpenPolicy,
   projectedEdges,
+  relationPolicy,
   relationStatusOf,
   representativeInView,
   sizeOf,
@@ -26,11 +26,16 @@ import {
   type Id,
   type Level,
   type Model,
+  type Policy,
   type Relation,
   type Status,
   type View,
 } from '@aegon/core';
-import { edgeEnds, floatingEnds, pointOnEdge, routedPointAlong, type Rect } from './edges/geometry.ts';
+import { edgeEnds, floatingEnds, pointOnEdge, routedPointAlong, titleDetour, type Rect } from './edges/geometry.ts';
+import { edgePort, hasPorts, layoutPorts } from './interfaces.ts';
+import { frameTitleRect } from './frames.ts';
+
+export { boundaryCaption, deploymentCaption, frameTitleRect, groupDetail, openCaption } from './frames.ts';
 
 /**
  * Estado que se dibuja en un nodo (nuevo, se modifica, se da de baja, retirado). `statusMark` dice
@@ -98,6 +103,8 @@ export interface RelationEdgeData extends Record<string, unknown> {
   status?: Exclude<Status, 'live'>;
   /** La línea lleva la etiqueta del estado: está marcada ella (si lo toma de un extremo, solo el color). */
   statusMark?: boolean;
+  /** Política con la que se dibuja la línea (opcional, deshabilitada, condicional, denegada); sin valor, permitida. */
+  policy?: Exclude<Policy, 'allowed'>;
   /** Despliegue: relación lógica dibujada entre instancias (no hay camino de red explícito). */
   projected?: boolean;
   /** Despliegue: tramo de red (toca un nodo, infraestructura o instancia). */
@@ -109,6 +116,11 @@ export interface RelationEdgeData extends Record<string, unknown> {
    * punta a la que apunta). Sin valor, lo decide la flecha: separadas si entran, o apiladas.
    */
   labelTs?: readonly [number, number];
+  /**
+   * Marcos a la vista a los que la flecha entra o de los que sale, con el lugar de su título
+   * (relativo al marco): si entra por arriba, lo esquiva sola. No se guarda en el archivo.
+   */
+  titles?: readonly { id: Id; x: number; y: number; w: number; h: number }[];
   /** Relación bajo la que el lienzo guarda el estilo de esta línea; sin valor (implícitas), no se acomoda. */
   routeKey?: Id;
   /** Recorrido acomodado a mano: puntos por donde pasa, en coordenadas del lienzo. */
@@ -123,6 +135,12 @@ export interface RelationEdgeData extends Record<string, unknown> {
   /** Etiqueta movida a mano: a qué altura del trazo va (0 a 1). La de la vuelta, en `backLabelAt`. */
   labelAt?: number;
   backLabelAt?: number;
+  /**
+   * Puerto de red (`equipo#posición`) en el que termina la línea en vez de en el nodo: la interfaz
+   * por la que ese extremo habla con el otro, cuando está enchufada al marco de su red.
+   */
+  fromPort?: string;
+  toPort?: string;
 }
 
 export type RelationFlowEdge = Edge<RelationEdgeData, 'relation'>;
@@ -200,6 +218,15 @@ function edgeStatus(model: Model, relations: readonly Relation[], ends?: readonl
   if (status === 'live') return {};
   return { status, statusMark: infos.some((i) => i.from === 'own') };
 }
+
+/** Política de una línea que junta relaciones: la más abierta (si alguna pasa, la línea es normal). */
+function edgePolicy(relations: readonly Relation[]): { policy?: Exclude<Policy, 'allowed'> } {
+  const policy = mostOpenPolicy(relations.map((r) => relationPolicy(r)));
+  return policy === 'allowed' ? {} : { policy };
+}
+
+/** Por una línea denegada o deshabilitada no pasa nada: no "fluye" al seleccionar un extremo. */
+const quiet = (data: { policy?: Policy }) => data.policy === 'denied' || data.policy === 'disabled';
 
 /** Dónde quedó la etiqueta de una línea si se la movió a mano, guardado bajo la relación `key`. */
 function labelData(view: View, key: Id): Pick<RelationEdgeData, 'labelKey' | 'labelAt' | 'backLabelAt'> {
@@ -442,6 +469,14 @@ export function deriveEdges(
   const implied = new Map<string, { from: Id; to: Id; relations: Relation[]; both: boolean }>();
   const directPairs = new Set<string>();
   const pairKey = (a: Id, b: Id) => (a < b ? `${a}|${b}` : `${b}|${a}`);
+  // Con interfaces de red en el lienzo, una flecha puede terminar en el puerto por el que pasa.
+  const withPorts = hasPorts(model, view);
+  const portData = (a: Id, b: Id): Pick<RelationEdgeData, 'fromPort' | 'toPort'> => {
+    if (!withPorts) return {};
+    const fromPort = edgePort(model, view, a, b);
+    const toPort = edgePort(model, view, b, a);
+    return { ...(fromPort ? { fromPort } : {}), ...(toPort ? { toPort } : {}) };
+  };
 
   for (const rel of Object.values(model.relations)) {
     const style = view.edges?.[rel.id];
@@ -465,10 +500,12 @@ export function deriveEdges(
           implied: false,
           shape: style?.shape ?? 'curved',
           bidirectional,
-          flow: flowOf(a, b, bidirectional, selectedNodes),
+          flow: quiet(edgePolicy([rel])) ? null : flowOf(a, b, bidirectional, selectedNodes),
           fresh: fresh.has(rel.id),
           ...edgeStatus(model, [rel]),
+          ...edgePolicy([rel]),
           ...routeData(view, rel.id, a, b),
+          ...portData(a, b),
           ...(view.level === 'deployment' && isNetworkRelation(model, rel)
             ? { network: true }
             : {}),
@@ -507,10 +544,12 @@ export function deriveEdges(
         implied: true,
         shape: 'curved',
         bidirectional: entry.both,
-        flow: flowOf(entry.from, entry.to, entry.both, selectedNodes),
+        flow: quiet(edgePolicy(relations)) ? null : flowOf(entry.from, entry.to, entry.both, selectedNodes),
         fresh: false,
+        ...edgePolicy(relations),
         // Una implícita no se acomoda, pero su etiqueta sí se mueve: se guarda bajo su primera relación.
         ...labelData(view, relations[0]!.id),
+        ...portData(entry.from, entry.to),
       },
     });
   }
@@ -539,10 +578,12 @@ export function deriveEdges(
           projected: true,
           shape: view.edges?.[p.relations[0]!.id]?.shape ?? 'curved',
           bidirectional: p.bidirectional,
-          flow: flowOf(p.from, p.to, p.bidirectional, selectedNodes),
+          flow: quiet(edgePolicy(p.relations)) ? null : flowOf(p.from, p.to, p.bidirectional, selectedNodes),
           fresh: false,
           ...edgeStatus(model, p.relations, [p.from, p.to]),
+          ...edgePolicy(p.relations),
           ...routeData(view, p.relations[0]!.id, p.from, p.to),
+          ...portData(p.from, p.to),
         },
       });
     }
@@ -551,93 +592,14 @@ export function deriveEdges(
   return out;
 }
 
-/** Detalle del rótulo de un grupo: región · cuenta · CIDR. */
-export function groupDetail(el: ElementOf<'group'>): string {
-  return [el.group.region, el.group.account, el.group.cidr].filter(Boolean).join(' · ');
-}
-
-/** Líneas bajo el nombre de un nodo de despliegue: tipo · tecnología · tamaño · región, e identificadores. */
-export function deploymentCaption(el: ElementOf<'node'>): { caption: string; ids: string } {
-  const technology = (el.technology ?? []).map((t) => findTechnology(t)?.name ?? t);
-  return {
-    caption: [NODE_TYPE_LABEL[el.node.type], ...technology, el.node.size, el.node.region]
-      .filter(Boolean)
-      .join(' · '),
-    ids: [el.resource, ...(el.addresses ?? []), el.node.account].filter(Boolean).join(' · '),
-  };
-}
-
-/** Subtítulo del marco del elemento abierto. */
-export function boundaryCaption(el: Element): string {
-  return el.kind === 'system' ? 'Sistema · contenedores' : 'Contenedor · componentes';
-}
-
-/** Subtítulo de un elemento abierto en el lugar: qué es y cuánto contiene. */
-export function openCaption(el: Element, count: number): string {
-  const kind = el.kind === 'system' ? (el.scope === 'external' ? 'Sistema externo' : 'Sistema') : 'Contenedor';
-  if (!count) return `${kind} · vacío`;
-  const noun = el.kind === 'system' ? (count === 1 ? 'contenedor' : 'contenedores') : count === 1 ? 'componente' : 'componentes';
-  return `${kind} · ${count} ${noun}`;
-}
-
-// Títulos de los marcos según canvas.css (`.c4-deploy__head`, `.c4-group__label`,
-// `.c4-boundary__label`): ancho medio por carácter de cada tipografía, sin el costo.
-const DEPLOY_NAME_CHAR_W = 7.3; // Inter 12,5 px, 650
-const DEPLOY_CAPTION_CHAR_W = 6.1; // Inter 11 px
-const DEPLOY_IDS_CHAR_W = 6.3; // mono 10,5 px
-const DEPLOY_COUNT_CHAR_W = 6.6; // Inter 11 px, 600
-const GROUP_NAME_CHAR_W = 7; // Inter 12 px, 600
-const GROUP_DETAIL_CHAR_W = 6.8; // Inter 12 px, 500
-const BOUNDARY_NAME_CHAR_W = 7.6; // Inter 13 px, 650
-const BOUNDARY_CAPTION_CHAR_W = 6.4; // Inter 11,5 px, 500
-/** Aire bajo el título. */
-const TITLE_AIR = 4;
-
-/**
- * Franja del título de un marco (nodo de despliegue, grupo o el elemento abierto en L2/L3): desde
- * la esquina superior izquierda, tan ancha como el texto y tan alta como el nombre y sus
- * subtítulos. El resto del marco es fondo, pero una etiqueta encima del título lo taparía.
- */
-export function frameTitleRect(el: Element, frame: Rect): Rect {
-  let w: number;
-  let h: number;
-  if (el.kind === 'node') {
-    // Arriba 10 e izquierda 12; ícono de 26 + 8; nombre (16) y, separadas por 1, leyenda e
-    // identificadores (14 cada una).
-    const { caption, ids } = deploymentCaption(el);
-    const count =
-      el.node.instances && el.node.instances > 1
-        ? 6 + `×${el.node.instances}`.length * DEPLOY_COUNT_CHAR_W
-        : 0;
-    const text = Math.max(
-      el.name.length * DEPLOY_NAME_CHAR_W + count,
-      caption.length * DEPLOY_CAPTION_CHAR_W,
-      ids.length * DEPLOY_IDS_CHAR_W,
-    );
-    w = Math.min(12 + 26 + 8 + text, frame.w - 12);
-    h = 10 + Math.max(26, 16 + 15 + (ids ? 15 : 0));
-  } else if (el.kind === 'group') {
-    // Arriba 10 e izquierda 12; píldora con relleno 6/8, ícono de 14 y separaciones de 6.
-    const detail = groupDetail(el);
-    const text =
-      el.name.length * GROUP_NAME_CHAR_W + (detail ? 6 + detail.length * GROUP_DETAIL_CHAR_W : 0);
-    w = Math.min(12 + 6 + 14 + 6 + text + 8, frame.w - 12);
-    h = 10 + 21;
-  } else {
-    // Arriba 14 e izquierda 18; ícono de 15 y separaciones de 8 (un marco abierto en el lugar suma
-    // el botón de cerrar, de 22).
-    const text =
-      el.name.length * BOUNDARY_NAME_CHAR_W +
-      8 +
-      boundaryCaption(el).length * BOUNDARY_CAPTION_CHAR_W;
-    w = Math.min(18 + 22 + 15 + 8 + text, frame.w);
-    h = 14 + 22;
-  }
-  return { x: frame.x, y: frame.y, w: Math.ceil(w), h: h + TITLE_AIR };
-}
-
 /** Puntos del trazo donde se prueba la etiqueta: primero el medio, después hacia los extremos. */
 const LABEL_SPOTS = [0.5, 0.42, 0.58, 0.34, 0.66, 0.27, 0.73, 0.2, 0.8];
+/**
+ * Si ninguno de esos queda libre se busca un lugar libre más fino y más cerca de las puntas, también
+ * del medio hacia afuera: el hueco puede ser angosto, como el que queda entre un nodo y otro que la
+ * flecha pasa por detrás.
+ */
+const FINE_SPOTS = Array.from({ length: 22 }, (_, i) => (i + 1) * 2).flatMap((d) => [(50 - d) / 100, (50 + d) / 100]);
 /** Ida y vuelta: dónde se prueba la etiqueta de la ida (del lado del destino); la de la vuelta, espejada. */
 const WAY_SPOTS = [0.7, 0.64, 0.76, 0.6, 0.8];
 /** Aire alrededor de la etiqueta al comparar con nodos y con otras etiquetas. */
@@ -646,9 +608,9 @@ const CELL = 256;
 
 /**
  * Ubica la etiqueta de cada flecha donde no tape un nodo, el título de un marco ni otra etiqueta:
- * la prueba en el medio del trazo y, si choca, la corre a lo largo de la curva. Las flechas cortas
- * eligen primero (tienen menos lugar); las largas se acomodan después. Si no hay ningún lugar
- * libre, queda donde tapa menos.
+ * la prueba en el medio del trazo y, si choca, la corre a lo largo de la curva, primero de a pasos
+ * largos y después de a pasos cortos. Las flechas cortas eligen primero (tienen menos lugar); las
+ * largas se acomodan después. Si no hay ningún lugar libre, queda donde tapa menos.
  */
 function placeEdgeLabels(model: Model, view: View, edges: RelationFlowEdge[]): void {
   const rects = new Map<Id, Rect>();
@@ -676,6 +638,36 @@ function placeEdgeLabels(model: Model, view: View, edges: RelationFlowEdge[]): v
   }
   const scope = boundaryScope(model, view);
   if (scope) add(frameTitleRect(scope, boundaryBox(model, scope.id, rects)));
+  // Puertos de red: tampoco se tapan, y las flechas que terminan en uno se miden hasta ahí.
+  const ports = new Map<string, Rect>();
+  if (hasPorts(model, view)) {
+    for (const p of layoutPorts(model, view, rects)) {
+      add(p.rect);
+      if (p.onNetwork) ports.set(p.key, p.rect);
+    }
+  }
+  const endRects = (edge: RelationFlowEdge): [Rect | undefined, Rect | undefined] => [
+    (edge.data?.fromPort ? ports.get(edge.data.fromPort) : undefined) ?? rects.get(edge.source),
+    (edge.data?.toPort ? ports.get(edge.data.toPort) : undefined) ?? rects.get(edge.target),
+  ];
+  // Marcos a los que cada flecha entra o de los que sale (contienen una sola de sus puntas): si
+  // lo hace por arriba, esquiva su título. Las que se desvían llevan la etiqueta sobre su trazo.
+  const frames = [...rects].filter(([id]) => isFrameInView(model, view, id)).map(([id, frame]) => ({ id, frame, title: frameTitleRect(model.elements[id]!, frame) }));
+  const holds = (frame: Rect, r: Rect) => {
+    const cx = r.x + r.w / 2;
+    const cy = r.y + r.h / 2;
+    return cx > frame.x && cx < frame.x + frame.w && cy > frame.y && cy < frame.y + frame.h;
+  };
+  const detoured = new Set<string>();
+  for (const edge of edges) {
+    const data = edge.data;
+    const [s, t] = endRects(edge);
+    if (!data || !s || !t) continue;
+    const crossed = frames.filter((f) => f.id !== edge.source && f.id !== edge.target && holds(f.frame, s) !== holds(f.frame, t));
+    if (!crossed.length) continue;
+    data.titles = crossed.map(({ id, frame, title }) => ({ id, x: title.x - frame.x, y: title.y - frame.y, w: title.w, h: title.h }));
+    if (!data.points?.length && !data.fromAt && !data.toAt && titleDetour(s, t, crossed).length) detoured.add(edge.id);
+  }
   const covered = (r: Rect) => {
     const seen = new Set<Rect>();
     let area = 0;
@@ -694,8 +686,7 @@ function placeEdgeLabels(model: Model, view: View, edges: RelationFlowEdge[]): v
   // Las etiquetas movidas a mano quedan donde se las dejó, y las demás las esquivan.
   for (const edge of edges) {
     const data = edge.data;
-    const s = rects.get(edge.source);
-    const t = rects.get(edge.target);
+    const [s, t] = endRects(edge);
     if (!data || !s || !t || (data.labelAt === undefined && data.backLabelAt === undefined)) continue;
     const ends = edgeEnds(s, t, { from: data.fromAt, to: data.toAt, points: data.points });
     const at = (u: number) =>
@@ -718,12 +709,12 @@ function placeEdgeLabels(model: Model, view: View, edges: RelationFlowEdge[]): v
 
   const candidates = edges
     .map((edge) => {
-      const s = rects.get(edge.source);
-      const t = rects.get(edge.target);
+      const [s, t] = endRects(edge);
       const size = edge.data ? edgeLabelSize(edge.data) : null;
       // Las acomodadas a mano llevan la etiqueta sobre su propio trazo: no se reubican.
       if (!s || !t || !size || edge.data!.shape === 'step' || edge.data!.points?.length || edge.data!.fromAt || edge.data!.toAt) return null;
       if (edge.data!.labelAt !== undefined || edge.data!.backLabelAt !== undefined) return null;
+      if (detoured.has(edge.id)) return null;
       const ends = floatingEnds(s, t);
       return {
         edge,
@@ -737,9 +728,8 @@ function placeEdgeLabels(model: Model, view: View, edges: RelationFlowEdge[]): v
     .sort((a, b) => a.length - b.length);
 
   for (const { edge, ends, size, sides } of candidates) {
-    const spot = (box: { width: number; height: number }, spots: readonly number[]) => {
-      let best: { t: number; rect: Rect; area: number } | null = null;
-      for (const t of spots) {
+    const spot = (box: { width: number; height: number }, spots: readonly number[], fine = false) => {
+      const at = (t: number) => {
         const p = pointOnEdge(edge.data!.shape, ends, t)!;
         const rect = {
           x: p.x - box.width / 2 - LABEL_AIR,
@@ -747,9 +737,20 @@ function placeEdgeLabels(model: Model, view: View, edges: RelationFlowEdge[]): v
           w: box.width + LABEL_AIR * 2,
           h: box.height + LABEL_AIR * 2,
         };
-        const area = covered(rect);
-        if (!best || area < best.area) best = { t, rect, area };
-        if (area === 0) break;
+        return { t, rect, area: covered(rect) };
+      };
+      let best: { t: number; rect: Rect; area: number } | null = null;
+      for (const t of spots) {
+        const tried = at(t);
+        if (!best || tried.area < best.area) best = tried;
+        if (best.area === 0) return best;
+      }
+      // El paso fino solo sirve para encontrar un lugar libre: si no lo hay, vale el menos malo de los largos.
+      if (fine) {
+        for (const t of FINE_SPOTS) {
+          const tried = at(t);
+          if (tried.area === 0) return tried;
+        }
       }
       return best;
     };
@@ -765,7 +766,7 @@ function placeEdgeLabels(model: Model, view: View, edges: RelationFlowEdge[]): v
         continue;
       }
     }
-    const best = spot(size, LABEL_SPOTS);
+    const best = spot(size, LABEL_SPOTS, true);
     if (!best) continue;
     if (best.t !== 0.5) edge.data!.labelT = best.t;
     add(best.rect);

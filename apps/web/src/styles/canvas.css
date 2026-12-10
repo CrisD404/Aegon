@@ -421,7 +421,7 @@
   white-space: nowrap;
 }
 
-.c4-group__label span:last-child {
+.c4-group__label .c4-group__detail {
   color: var(--fg-subtle);
   font-weight: 500;
   overflow: hidden;
@@ -1791,8 +1791,24 @@ button.c4-node__drill:hover {
   max-width: calc(100% - 24px);
 }
 
+/* Qué es o para qué está el nodo: hasta dos renglones bajo su leyenda. */
+.c4-deploy__desc {
+  max-width: 340px;
+  margin-top: 2px;
+  font-size: 11px;
+  line-height: 14px;
+  color: var(--fg-muted);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
 .react-flow[data-lod='far'] .c4-deploy__caption,
-.react-flow[data-lod='far'] .c4-deploy__ids {
+.react-flow[data-lod='far'] .c4-deploy__ids,
+.react-flow[data-lod='far'] .c4-deploy__desc {
   display: none;
 }
 
@@ -2019,4 +2035,656 @@ button.c4-node__drill:hover {
 .react-flow__node[data-connect-target] :is(.c4-node, .c4-deploy, .c4-open) {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+/* Interfaces de red ------------------------------------------------------------------------------ */
+
+/*
+ * Un puerto es la interfaz de un equipo en una red: una píldora enchufada al borde del marco de la
+ * red (o sobre el propio equipo, si ya vive en ella) y un cable fino hasta el equipo. No es una
+ * relación: no lleva punta ni etiqueta.
+ */
+.c4-cables {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.c4-cable {
+  fill: none;
+  stroke: color-mix(in srgb, var(--edge-network) 60%, var(--edge));
+  stroke-width: 1.25;
+  stroke-linecap: round;
+}
+
+.c4-cable__end {
+  fill: color-mix(in srgb, var(--edge-network) 60%, var(--edge));
+  stroke: none;
+}
+
+.c4-cables g[data-selected] .c4-cable {
+  stroke: var(--accent);
+}
+
+.c4-cables g[data-selected] .c4-cable__end {
+  fill: var(--accent);
+}
+
+.c4-port {
+  position: absolute;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9px;
+  border: 1px solid color-mix(in srgb, var(--edge-network) 45%, var(--line-strong));
+  background: var(--node-bg);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  line-height: 16px;
+  color: var(--fg-muted);
+  white-space: pre;
+  overflow: hidden;
+  pointer-events: all;
+  cursor: pointer;
+  transition: border-color var(--dur-2) var(--ease-out);
+}
+
+.c4-port b {
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.c4-port__net {
+  color: var(--fg-subtle);
+}
+
+.c4-port__gw {
+  color: var(--edge-network);
+}
+
+.c4-port:hover,
+.c4-port[data-selected] {
+  border-color: var(--accent);
+}
+
+/* De lejos el texto no se lee: quedan los cables. */
+.react-flow[data-lod='far'] .c4-port {
+  display: none;
+}
+
+/* Política de un flujo ------------------------------------------------------------------------- */
+/*
+ * Lo permitido se dibuja como siempre. Opcional: trazo fino y punteado corto. Deshabilitado: gris y
+ * apagado. Condicional: normal, con la condición en cursiva. Denegado: rojo, cortado y sin punta
+ * (termina en ⊘). Un protocolo que no sigue la política de su flecha lo dice en su renglón.
+ */
+
+.c4-edge-path[data-policy='optional'] {
+  stroke-width: 1.1;
+  stroke-dasharray: 3 4;
+}
+
+.c4-edge-path[data-policy='disabled'] {
+  stroke: color-mix(in srgb, var(--fg-subtle) 70%, var(--canvas));
+  stroke-dasharray: 2 5;
+}
+
+.c4-edge-path[data-policy='denied'] {
+  stroke: var(--danger);
+  stroke-dasharray: 7 4;
+}
+
+.react-flow__edge.selected .c4-edge-path[data-policy='denied'] {
+  stroke: var(--danger);
+}
+
+.c4-arrow-off {
+  fill: color-mix(in srgb, var(--fg-subtle) 70%, var(--canvas));
+}
+
+.c4-end-denied {
+  fill: var(--canvas);
+  stroke: var(--danger);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+
+.c4-edge-label[data-policy='disabled']:not([data-selected]) {
+  color: var(--fg-subtle);
+  border-style: dashed;
+}
+
+.c4-edge-label[data-policy='disabled']:not([data-selected]) .tech {
+  color: color-mix(in srgb, var(--fg-subtle) 80%, var(--canvas));
+}
+
+.c4-edge-label[data-policy='optional']:not([data-selected]) {
+  border-style: dashed;
+}
+
+.c4-edge-label[data-policy='denied']:not([data-selected]) {
+  border-color: color-mix(in srgb, var(--danger) 55%, var(--line));
+  color: var(--fg);
+}
+
+.c4-edge-label[data-policy='denied'] .tech {
+  color: color-mix(in srgb, var(--danger) 78%, var(--fg));
+}
+
+/* ⊘ delante de lo denegado: la relación entera o un protocolo. */
+.c4-edge-deny {
+  margin-right: 4px;
+  color: var(--danger);
+  font-family: var(--font-sans);
+  font-weight: 700;
+}
+
+/* Condición de un flujo ("Solo en la ventana de mantenimiento"). */
+.c4-edge-when {
+  font-style: italic;
+  color: var(--fg-subtle);
+}
+
+.c4-edge-label .tech[data-policy='denied'] {
+  color: color-mix(in srgb, var(--danger) 78%, var(--fg));
+}
+
+.c4-edge-label .tech[data-policy='disabled'] {
+  color: color-mix(in srgb, var(--fg-subtle) 75%, var(--canvas));
+}
+
+/* La palabra que dice la política del renglón: "deshabilitado", "opcional" o la condición. */
+.c4-edge-note {
+  margin-left: 5px;
+  font-family: var(--font-sans);
+  font-style: italic;
+}
+
+/* Política de los flujos en la leyenda: cómo se dibuja cada una (no filtra, solo explica). */
+.canvas-status__policy {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 24px;
+  padding: 0 8px;
+  color: var(--fg-muted);
+  font-size: 12px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+
+.canvas-status button + .canvas-status__policy {
+  margin-top: 3px;
+  padding-top: 3px;
+  height: 27px;
+  border-top: 1px solid var(--line);
+}
+
+/* Muestra de un trazo según su política (leyendas del lienzo y de la exportación). */
+.policy-line {
+  flex: none;
+  overflow: visible;
+}
+
+.policy-line line {
+  stroke: var(--edge);
+  stroke-width: 1.5;
+}
+
+.policy-line path {
+  fill: var(--edge);
+}
+
+.policy-line[data-network] line {
+  stroke: color-mix(in srgb, var(--edge-network) 75%, var(--edge));
+}
+
+.policy-line[data-network] path {
+  fill: color-mix(in srgb, var(--edge-network) 75%, var(--edge));
+}
+
+.policy-line[data-policy='optional'] line {
+  stroke-width: 1.1;
+  stroke-dasharray: 3 4;
+}
+
+.policy-line[data-policy='disabled'] line {
+  stroke: color-mix(in srgb, var(--fg-subtle) 70%, var(--canvas));
+  stroke-dasharray: 2 5;
+}
+
+.policy-line[data-policy='disabled'] path {
+  fill: color-mix(in srgb, var(--fg-subtle) 70%, var(--canvas));
+}
+
+.policy-line[data-policy='denied'] line {
+  stroke: var(--danger);
+  stroke-dasharray: 7 4;
+}
+
+.policy-line[data-policy='denied'] :is(circle, path) {
+  fill: none;
+  stroke: var(--danger);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+
+.policy-line text {
+  fill: var(--fg-subtle);
+  font-family: var(--font-sans);
+  font-size: 9px;
+  font-style: italic;
+}
+
+/* Notas del lienzo ------------------------------------------------------------------------------- */
+/*
+ * Un texto siempre a la vista, que también sale en la exportación. El tono es el color del borde
+ * y un tinte del fondo: gris por defecto; azul, verde, ámbar, rojo o violeta para lo que importa.
+ */
+
+:is(.c4-note, .c4-note__tone, .c4-note-leader) {
+  --note: var(--fg-subtle);
+}
+
+:is(.c4-note, .c4-note__tone, .c4-note-leader)[data-tone='accent'] {
+  --note: var(--accent);
+}
+
+:is(.c4-note, .c4-note__tone, .c4-note-leader)[data-tone='ok'] {
+  --note: var(--ok);
+}
+
+:is(.c4-note, .c4-note__tone, .c4-note-leader)[data-tone='warn'] {
+  --note: var(--warn);
+}
+
+:is(.c4-note, .c4-note__tone, .c4-note-leader)[data-tone='danger'] {
+  --note: var(--danger);
+}
+
+:is(.c4-note, .c4-note__tone, .c4-note-leader)[data-tone='violet'] {
+  --note: var(--kind-component);
+}
+
+.c4-note {
+  position: absolute;
+  z-index: 6;
+  box-sizing: border-box;
+  padding: 7px 11px 9px;
+  border: 1px solid color-mix(in srgb, var(--note) 34%, var(--line-strong));
+  border-left: 3px solid var(--note);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--note) 7%, var(--node-bg));
+  color: var(--fg);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 17px;
+  pointer-events: all;
+  cursor: grab;
+  outline: none;
+  user-select: none;
+}
+
+.c4-note[data-readonly] {
+  cursor: default;
+}
+
+.c4-note:not([data-readonly]):is(:focus-within, [data-editing]) {
+  /* Con el foco, por encima de las demás notas: su barra no puede quedar tapada. */
+  z-index: 7;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--note) 32%, transparent);
+}
+
+.c4-note[data-editing] {
+  cursor: text;
+}
+
+.c4-note__text {
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+
+.c4-note__text code {
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.c4-note__text a {
+  pointer-events: none;
+}
+
+.c4-note__input {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  resize: none;
+  overflow: hidden;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+}
+
+/* Lo que se le puede hacer a la nota, mientras tiene el foco: color, soltar, eliminar. */
+.c4-note__bar {
+  position: absolute;
+  left: -1px;
+  bottom: calc(100% + 7px);
+  display: none;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 6px 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  box-shadow: var(--shadow-pop);
+  transform-origin: 0 100%;
+  cursor: default;
+}
+
+.c4-note:focus-within .c4-note__bar {
+  display: flex;
+}
+
+.c4-note__tone {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: var(--note);
+  cursor: pointer;
+}
+
+.c4-note__tone[aria-pressed='true'] {
+  box-shadow:
+    0 0 0 2px var(--panel),
+    0 0 0 3.5px var(--note);
+}
+
+.c4-note__tone:focus-visible,
+.c4-note__act:focus-visible {
+  outline: 2px solid var(--accent-ring);
+  outline-offset: 2px;
+}
+
+.c4-note__sep {
+  width: 1px;
+  height: 14px;
+  margin: 0 1px;
+  background: var(--line-strong);
+}
+
+.c4-note__act {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--fg-muted);
+  cursor: pointer;
+}
+
+.c4-note__act:hover {
+  background: var(--hover);
+  color: var(--fg);
+}
+
+.c4-note__act[data-danger]:hover {
+  color: var(--danger);
+}
+
+/* Borde derecho: se estira para cambiar el ancho. */
+.c4-note__grip {
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  right: -5px;
+  width: 10px;
+  cursor: ew-resize;
+}
+
+/* Línea de una nota al elemento del que habla. */
+.c4-note-leaders {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.c4-note-leader {
+  stroke: color-mix(in srgb, var(--note) 70%, var(--line-strong));
+  stroke-width: 1.2;
+  stroke-dasharray: 2 3;
+  stroke-linecap: round;
+}
+
+.canvas-shell[data-space] .c4-note,
+.canvas-shell[data-space] .c4-note * {
+  pointer-events: none !important;
+}
+
+/* Datos pendientes ----------------------------------------------------------------------------- */
+/*
+ * Lo que todavía no está definido de un elemento, una interfaz o una relación: ámbar, con un reloj
+ * y el texto del dato que falta. En una tarjeta va sobre su borde de arriba, a la derecha; en un
+ * marco de despliegue, bajo su título; en un puerto y en una etiqueta, en su renglón.
+ */
+
+.c4-pending {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 240px;
+  height: 17px;
+  box-sizing: border-box;
+  padding: 0 7px 0 5px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--warn) 50%, var(--line));
+  background: color-mix(in srgb, var(--warn) 15%, var(--node-bg));
+  color: color-mix(in srgb, var(--warn) 62%, var(--fg));
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 15px;
+  white-space: nowrap;
+}
+
+.c4-pending > svg {
+  flex: none;
+}
+
+.c4-pending > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Marcas sobre el borde de arriba de una tarjeta, a la derecha: el escudo y lo pendiente. */
+.c4-corner {
+  position: absolute;
+  top: -9px;
+  right: 12px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  max-width: calc(100% - 96px);
+}
+
+.c4-corner > * {
+  box-shadow: 0 0 0 2px var(--canvas);
+}
+
+.c4-corner > .c4-pending {
+  min-width: 0;
+}
+
+/* Con el costo o la carga a la vista, ese lugar es de ellos. */
+.c4-node:has(> .c4-cost) > .c4-corner {
+  display: none;
+}
+
+.c4-deploy__pending {
+  align-self: flex-start;
+  margin-top: 4px;
+}
+
+.react-flow[data-lod='far'] .c4-corner {
+  transform: scale(var(--lod-scale, 1));
+  transform-origin: right bottom;
+}
+
+.react-flow[data-lod='far'] .c4-deploy__pending {
+  display: none;
+}
+
+.c4-port[data-pending] {
+  border-color: color-mix(in srgb, var(--warn) 55%, var(--line-strong));
+}
+
+.c4-port__pending {
+  display: inline-flex;
+  align-items: center;
+  color: color-mix(in srgb, var(--warn) 62%, var(--fg));
+}
+
+.c4-port__pending > svg {
+  flex: none;
+  margin-right: 3px;
+}
+
+.c4-edge-pending {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  color: color-mix(in srgb, var(--warn) 62%, var(--fg));
+  font-weight: 600;
+}
+
+.c4-edge-pending > svg {
+  flex: none;
+}
+
+/* Trazabilidad con el modelado de amenazas ------------------------------------------------------ */
+/*
+ * El escudo dice cuántas amenazas registra un elemento o una relación: gris si están mitigadas, rojo
+ * si alguna alta o crítica no tiene control, verde con tilde cuando ahí solo se aplican controles.
+ * Los identificadores visibles de un flujo son chips monoespaciados delante de su etiqueta, y la
+ * zona de confianza de un marco va en su título, con borde de trazos como un límite de confianza.
+ */
+
+.c4-shield {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 17px;
+  box-sizing: border-box;
+  padding: 0 6px 0 5px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: var(--node-bg);
+  color: var(--fg-muted);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 15px;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+
+.c4-shield > svg {
+  flex: none;
+}
+
+.c4-shield[data-tone='open'] {
+  border-color: color-mix(in srgb, var(--danger) 55%, var(--line));
+  background: color-mix(in srgb, var(--danger) 14%, var(--node-bg));
+  color: var(--danger);
+}
+
+.c4-shield[data-tone='ok'] {
+  border-color: color-mix(in srgb, var(--ok) 45%, var(--line));
+  background: color-mix(in srgb, var(--ok) 12%, var(--node-bg));
+  color: color-mix(in srgb, var(--ok) 78%, var(--fg));
+}
+
+.c4-zone {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: 16px;
+  box-sizing: border-box;
+  padding: 0 6px;
+  border-radius: 4px;
+  border: 1px dashed color-mix(in srgb, var(--fg-subtle) 75%, transparent);
+  color: var(--fg-muted);
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 14px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.c4-group__label .c4-zone {
+  margin-left: 2px;
+}
+
+.react-flow[data-lod='far'] .c4-deploy__name :is(.c4-zone, .c4-shield) {
+  display: none;
+}
+
+/* Identificadores y escudo de una flecha: un renglón de chips arriba de lo que hace. */
+.c4-edge-refs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin-bottom: 2px;
+}
+
+.c4-edge-ref {
+  display: inline-block;
+  padding: 0 4px;
+  border-radius: 4px;
+  border: 1px solid var(--line-strong);
+  background: color-mix(in srgb, var(--fg) 5%, transparent);
+  color: var(--fg-muted);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 13px;
+  white-space: nowrap;
+}
+
+.c4-edge-refs .c4-shield {
+  height: 15px;
+  line-height: 13px;
+}
+
+/* En el renglón de un protocolo, el identificador va pegado a él, más liviano. */
+.c4-edge-label .tech .c4-edge-ref {
+  margin-left: 4px;
+  border-style: dotted;
+  background: none;
+  font-weight: 500;
 }

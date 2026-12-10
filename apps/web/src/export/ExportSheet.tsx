@@ -1,6 +1,8 @@
 import { forwardRef } from 'react';
+import { Clock, Shield, ShieldAlert, ShieldCheck } from 'lucide-react';
 import type { Model, View } from '@aegon/core';
-import type { LegendItem, LegendLine, LegendMark } from './legend.ts';
+import type { LegendItem, LegendLine, LegendMark, LegendPolicy, LegendSecurity } from './legend.ts';
+import { PolicyLine } from '../ui/PolicyLine.tsx';
 import './export.css';
 
 export type SheetTone = 'light' | 'dark';
@@ -18,7 +20,7 @@ export interface SheetData {
   image: string;
   width: number;
   height: number;
-  legend: { items: LegendItem[]; lines: LegendLine[]; marks: LegendMark[] };
+  legend: { items: LegendItem[]; lines: LegendLine[]; marks: LegendMark[]; policies: LegendPolicy[]; pending?: boolean; security?: LegendSecurity };
   exportedAt: Date;
 }
 
@@ -67,7 +69,7 @@ export const ExportSheet = forwardRef<HTMLDivElement, { data: SheetData; options
       </div>
       {options.legend || options.titleBlock ? (
         <footer className="export-sheet__foot">
-          {options.legend && (data.legend.items.length || data.legend.lines.length || data.legend.marks.length) ? (
+          {options.legend && (data.legend.items.length || data.legend.lines.length || data.legend.marks.length || data.legend.policies.length || data.legend.pending || data.legend.security?.shields.length || data.legend.security?.refs || data.legend.security?.zones) ? (
             <section className="export-legend" aria-label="Leyenda">
               <div className="export-sheet__label">Leyenda</div>
               <div className="export-legend__grid">
@@ -86,6 +88,59 @@ export const ExportSheet = forwardRef<HTMLDivElement, { data: SheetData; options
                     <span>{line.label}</span>
                   </div>
                 ))}
+                {data.legend.policies.map((p) => (
+                  <div key={p.policy} className="export-legend__item" data-testid={`export-policy-${p.policy}`}>
+                    <PolicyLine policy={p.policy} network={p.network} />
+                    <span>
+                      {p.label}
+                      <small> · {p.hint}</small>
+                    </span>
+                  </div>
+                ))}
+                {data.legend.pending ? (
+                  <div className="export-legend__item" data-testid="export-pending">
+                    <span className="export-pending" aria-hidden>
+                      <Clock size={9} strokeWidth={2.5} />
+                    </span>
+                    <span>
+                      Dato pendiente
+                      <small> · todavía falta definirlo</small>
+                    </span>
+                  </div>
+                ) : null}
+                {data.legend.security?.refs ? (
+                  <div className="export-legend__item" data-testid="export-refs">
+                    <span className="export-ref" aria-hidden>
+                      F-01
+                    </span>
+                    <span>
+                      Identificador
+                      <small> · del flujo o de la regla que lo abre</small>
+                    </span>
+                  </div>
+                ) : null}
+                {data.legend.security?.zones ? (
+                  <div className="export-legend__item" data-testid="export-zone">
+                    <span className="export-zone" aria-hidden>
+                      Zona
+                    </span>
+                    <span>Zona de confianza</span>
+                  </div>
+                ) : null}
+                {data.legend.security?.shields.map((kind) => {
+                  const Icon = kind === 'controls' ? ShieldCheck : kind === 'open' ? ShieldAlert : Shield;
+                  return (
+                    <div key={kind} className="export-legend__item" data-testid={`export-shield-${kind}`}>
+                      <span className="export-shield" data-tone={kind === 'controls' ? 'ok' : kind === 'open' ? 'open' : undefined} aria-hidden>
+                        <Icon size={9} strokeWidth={2.5} />2
+                      </span>
+                      <span>
+                        {kind === 'controls' ? 'Controles' : kind === 'open' ? 'Amenaza sin control' : 'Amenazas'}
+                        <small> · {kind === 'controls' ? 'los que se aplican ahí' : kind === 'open' ? 'alguna alta o crítica' : 'las que caen ahí, mitigadas'}</small>
+                      </span>
+                    </div>
+                  );
+                })}
                 {data.legend.marks.map((mark) => (
                   <div key={mark.status} className="export-legend__item" data-testid={`export-mark-${mark.status}`}>
                     <span className="export-mark" data-status={mark.status} aria-hidden />

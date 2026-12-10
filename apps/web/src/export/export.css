@@ -293,3 +293,105 @@
   color: var(--s-subtle);
   text-align: right;
 }
+
+/* Política de los flujos: en la hoja, con los colores de la hoja (no los del tema de la app). */
+.export-sheet .policy-line line {
+  stroke: var(--s-edge);
+}
+
+.export-sheet .policy-line path {
+  fill: var(--s-edge);
+}
+
+.export-sheet .policy-line[data-network] line {
+  stroke: var(--edge-network);
+}
+
+.export-sheet .policy-line[data-network] path {
+  fill: var(--edge-network);
+}
+
+.export-sheet .policy-line[data-policy='disabled'] line {
+  stroke: color-mix(in srgb, var(--s-subtle) 70%, var(--s-bg));
+}
+
+.export-sheet .policy-line[data-policy='disabled'] path {
+  fill: color-mix(in srgb, var(--s-subtle) 70%, var(--s-bg));
+}
+
+.export-sheet .policy-line[data-policy='denied'] line {
+  stroke: var(--danger);
+}
+
+.export-sheet .policy-line[data-policy='denied'] :is(circle, path) {
+  fill: none;
+  stroke: var(--danger);
+}
+
+.export-sheet .policy-line text {
+  fill: var(--s-subtle);
+}
+
+/* Dato pendiente: la misma marca ámbar con reloj que lleva el lienzo. */
+.export-pending {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 14px;
+  box-sizing: border-box;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--warn) 50%, var(--s-line));
+  background: color-mix(in srgb, var(--warn) 15%, var(--s-node));
+  color: color-mix(in srgb, var(--warn) 62%, var(--s-fg));
+}
+
+/* Trazabilidad: muestras del identificador, la zona y el escudo. */
+.export-ref,
+.export-zone,
+.export-shield {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 34px;
+  height: 14px;
+  box-sizing: border-box;
+  font-size: 8.5px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--s-muted, var(--s-fg));
+}
+
+.export-ref {
+  border-radius: 4px;
+  border: 1px solid var(--s-line);
+  font-family: var(--font-mono);
+}
+
+.export-zone {
+  border-radius: 4px;
+  border: 1px dashed var(--s-line);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  font-size: 7.5px;
+}
+
+.export-shield {
+  border-radius: 999px;
+  border: 1px solid var(--s-line);
+  font-family: var(--font-mono);
+}
+
+.export-shield[data-tone='open'] {
+  border-color: color-mix(in srgb, var(--danger) 55%, var(--s-line));
+  background: color-mix(in srgb, var(--danger) 14%, var(--s-node));
+  color: var(--danger);
+}
+
+.export-shield[data-tone='ok'] {
+  border-color: color-mix(in srgb, var(--ok) 45%, var(--s-line));
+  background: color-mix(in srgb, var(--ok) 12%, var(--s-node));
+  color: color-mix(in srgb, var(--ok) 78%, var(--s-fg));
+}

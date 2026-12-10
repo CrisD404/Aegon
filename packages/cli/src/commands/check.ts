@@ -1,4 +1,4 @@
-import { analyzeModel, type Diagnostic } from '@aegon/core';
+import { SEVERITY_LABEL, analyzeModel, type Diagnostic } from '@aegon/core';
 import { countBySeverity, formatDiagnostic, json, plural, type Io } from '../io.ts';
 import type { Workspace } from '../workspace.ts';
 
@@ -80,11 +80,18 @@ export function lint(io: Io, ws: Workspace, opts: { strict: boolean; json: boole
     'Hotspots de riesgo',
     analysis.hotspots.map((h) => `· ${h.name} (${h.id}): ${h.reasons.join(', ')}${h.dependents.length ? ` — lo usan ${h.dependents.map(name).join(', ')}` : ''}`),
   );
+  // Lo que el modelo marca como pendiente de definir: no es un problema del modelo, es lo que falta averiguar.
+  section('Pendientes de definir', analysis.pending.map((p) => `◷ ${p.name}: ${p.text} (${p.entity.id})`));
+  // Trazabilidad: las amenazas del modelado de amenazas, cada una con dónde cae y qué la mitiga.
+  section(
+    'Amenazas',
+    analysis.threats.map((t) => `${t.open ? '!' : '·'} ${t.id}${t.severity ? ` [${SEVERITY_LABEL[t.severity].toLowerCase()}]` : ''} ${t.title} (${t.name}) · ${t.controls.length ? `controles ${t.controls.join(', ')}` : 'sin control'}`),
+  );
   const s = analysis.summary;
   const c = countBySeverity(violations);
   io.stdout(
     `\n${ok ? '✓' : '✗'} ${plural(c.errors, 'error', 'errores')} · ${plural(c.warnings, 'aviso', 'avisos')} · ` +
-      `huérfanos ${s.orphans} · ciclos ${s.cycles} · sin protocolo ${s.missingProtocols} · hotspots ${s.hotspots}\n`,
+      `huérfanos ${s.orphans} · ciclos ${s.cycles} · sin protocolo ${s.missingProtocols} · hotspots ${s.hotspots}${s.pending ? ` · pendientes ${s.pending}` : ''}${s.threats ? ` · amenazas ${s.threats}${s.openThreats ? ` (${s.openThreats} sin control)` : ''}` : ''}\n`,
   );
   return ok ? 0 : 1;
 }

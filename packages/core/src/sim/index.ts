@@ -1,5 +1,6 @@
 import { ancestorsOf, descendantsOf, sortedValues, type Model } from '../model/index.ts';
 import type { BusType, ContainerType, Element, Id, StoreType } from '../schema/index.ts';
+import { carriesTraffic } from '../catalog/index.ts';
 import { inEnvironment, isDeploymentKind, isNetworkRelation } from '../deployment/index.ts';
 
 /**
@@ -161,7 +162,8 @@ export function simulateLoad(model: Model, scenario: LoadScenario): LoadResult {
   const edges: Edge[] = [];
   const entryWeights = new Map<Id, number>();
   for (const rel of sortedValues(model.relations)) {
-    if (isNetworkRelation(model, rel)) continue;
+    // Por un flujo denegado o deshabilitado no pasa carga.
+    if (isNetworkRelation(model, rel) || !carriesTraffic(rel)) continue;
     const from = model.elements[rel.from];
     const to = model.elements[rel.to];
     if (!from || !to) continue;

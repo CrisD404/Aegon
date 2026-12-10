@@ -1,5 +1,5 @@
 import { useDeferredValue, useMemo, useState, type ReactNode } from 'react';
-import { CircleAlert, CircleCheck, Info, Repeat2, ShieldAlert, TriangleAlert, Unlink } from 'lucide-react';
+import { CircleAlert, CircleCheck, Clock, Info, Repeat2, ShieldAlert, TriangleAlert, Unlink } from 'lucide-react';
 import { analyzeModel, type Analysis, type Diagnostic, type Id, type Model } from '@aegon/core';
 import { useUi } from '../store/ui.ts';
 import { useWorkspace } from '../store/workspace.ts';
@@ -135,6 +135,17 @@ export function HealthPanel() {
     onClick: () => reveal(model, { type: 'relation', id: m.relation }),
   }));
 
+  // Lo que el modelo marca como pendiente de definir: no es un error, es lo que falta averiguar.
+  const pending = analysis.pending.map((p, i): Row => ({
+    key: `pending:${p.entity.id}:${i}`,
+    text: (
+      <>
+        <span className="font-medium text-fg">{p.name}</span> · {p.text}
+      </>
+    ),
+    onClick: () => reveal(model, p.entity),
+  }));
+
   const { errors: e, warnings: w } = healthCount(analysis);
   const clean = !e && !w;
   const suggestions = hotspots.length + orphans.length + protocols.length;
@@ -149,6 +160,7 @@ export function HealthPanel() {
           </p>
           <p className="m-0 text-[12px] leading-snug text-fg-subtle">
             {analysis.summary.elements} elementos, {analysis.summary.relations} relaciones
+            {pending.length ? ` · ${pending.length} ${pending.length === 1 ? 'pendiente' : 'pendientes'}` : ''}
             {suggestions ? ` · ${suggestions} ${suggestions === 1 ? 'sugerencia' : 'sugerencias'}` : ''}
           </p>
         </div>
@@ -157,6 +169,7 @@ export function HealthPanel() {
       <Section icon={<CircleAlert size={12} />} title="Errores" tone="danger" rows={errors} />
       <Section icon={<TriangleAlert size={12} />} title="Avisos" tone="warn" rows={warnings} />
       <Section icon={<Repeat2 size={12} />} title="Ciclos de dependencias" tone="warn" rows={cycles} />
+      <Section icon={<Clock size={12} />} title="Pendientes" tone="warn" rows={pending} />
       <Section icon={<ShieldAlert size={12} />} title="Riesgo concentrado" tone="muted" rows={hotspots} />
       <Section icon={<Unlink size={12} />} title="Sin relaciones" tone="muted" rows={orphans} />
       <Section icon={<Info size={12} />} title="Relaciones sin protocolo" tone="muted" rows={protocols} />

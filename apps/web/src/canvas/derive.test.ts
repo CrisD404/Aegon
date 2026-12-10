@@ -11,7 +11,7 @@ import {
   visualParentOf,
   type RelationFlowEdge,
 } from './derive.ts';
-import { floatingEnds, pointOnEdge, type Rect } from './edges/geometry.ts';
+import { edgeEnds, floatingEnds, pointOnEdge, segmentCrosses, titleDetour, type Rect } from './edges/geometry.ts';
 
 const none = new Set<string>();
 
@@ -148,6 +148,36 @@ describe('ubicación de etiquetas', () => {
     expect(edges.find((e) => e.id === 'a--b')!.data!.labelT).toBeDefined();
   });
 
+  it('si la flecha pasa por detrás de un nodo, la etiqueta busca el hueco que queda antes de él', () => {
+    // B tapa casi toda la flecha de A a C: el único lugar libre es angosto y está pegado a A.
+    const els: Element[] = ['a', 'b', 'c'].map((id) => ({ id, kind: 'system', name: id.toUpperCase() }));
+    const rel: Relation = { id: 'a--c', from: 'a', to: 'c', label: 'Llama' };
+    const nodes = { a: { x: 0, y: 0, w: 200, h: 80 }, b: { x: 420, y: -40, w: 780, h: 160 }, c: { x: 1300, y: 0, w: 200, h: 80 } };
+    const view: View = { id: 'v', name: 'V', level: 1, nodes };
+    const model: Model = { ...emptyModel('m', 'M'), elements: Object.fromEntries(els.map((e) => [e.id, e])), relations: { [rel.id]: rel }, views: { v: view } };
+    const [edge] = deriveEdges(model, view, none, none, none);
+    expect(overlaps(labelRect(model, view, { ...edge!, data: { ...edge!.data!, labelT: 0.2 } }), nodes.b)).toBe(true);
+    expect(edge!.data!.labelT).toBeLessThan(0.2);
+    for (const node of Object.values(nodes)) expect(overlaps(labelRect(model, view, edge!), node)).toBe(false);
+
+    // Sin ningún hueco queda donde tapa menos, como antes.
+    const wall = { x: 210, y: -40, w: 1080, h: 160 };
+    const full: View = { ...view, nodes: { ...nodes, b: wall } };
+    const [stuck] = deriveEdges({ ...model, views: { v: full } }, full, none, none, none);
+    expect(overlaps(labelRect(model, full, stuck!), wall)).toBe(true);
+    expect(stuck!.data!.labelT).toBeUndefined();
+  });
+
+  it('en la demo, la etiqueta de la web al gateway no queda detrás del balanceador', () => {
+    const model = demoModel();
+    const view = model.views['home-banking-despliegue-prod']!;
+    const edge = deriveEdges(model, view, none, none, none).find((e) => e.source === 'web-app-prod' && e.target === 'api-gateway-prod')!;
+    const rect = (id: string) => ({ x: view.nodes[id]!.x, y: view.nodes[id]!.y, ...sizeOf(model.elements[id]!, view.nodes[id]) });
+    // La flecha pasa por detrás del balanceador: en el medio y en los pasos largos lo pisa.
+    expect(overlaps(labelRect(model, view, { ...edge, data: { ...edge.data!, labelT: 0.2 } }), rect('alb-prod'))).toBe(true);
+    for (const id of ['alb-prod', 'web-app-prod', 'api-gateway-prod', 'bastion-prod']) expect(overlaps(labelRect(model, view, edge), rect(id))).toBe(false);
+  });
+
   it('la etiqueta de una flecha implícita se guarda bajo la primera relación que agrupa', () => {
     const model = demoModel();
     const landscape = model.views.landscape!;
@@ -188,6 +218,14 @@ describe('ubicación de etiquetas', () => {
     expect(frameTitleRect(plain, frame).h).toBeLessThan(frameTitleRect(withIds, frame).h);
     expect(frameTitleRect(withIds, frame).h).toBeGreaterThanOrEqual(56);
     expect(frameTitleRect(withIds, frame).h).toBeLessThanOrEqual(64);
+    // La descripción de un nodo suma hasta dos renglones a la franja, y nada en un sistema abierto.
+    const short = frameTitleRect({ ...plain, description: 'Sitio principal.' }, frame);
+    const long = frameTitleRect({ ...plain, description: 'Appliance virtual que mide la red de cajeros y de sucursales, sin ruteo entre ellas, con una interfaz en cada red.' }, frame);
+    expect(short.h).toBe(frameTitleRect(plain, frame).h + 16);
+    expect(long.h).toBe(frameTitleRect(plain, frame).h + 30);
+    expect(long.w).toBeGreaterThan(short.w);
+    expect(long.w).toBeLessThanOrEqual(frame.w / 2);
+    expect(frameTitleRect({ ...system, description: 'Banca por Internet.' }, frame)).toEqual(frameTitleRect(system, frame));
     // Nunca más ancha que el marco.
     expect(frameTitleRect({ ...plain, name: 'x'.repeat(200) }, frame).w).toBeLessThanOrEqual(frame.w);
   });
@@ -239,5 +277,64 @@ describe('geometría', () => {
     expect(pos.get('b')!.y).toBeGreaterThan(0);
     expect(pos.get('c')!.y).toBeGreaterThan(pos.get('b')!.y);
     expect(pos.size).toBe(4);
+  });
+});
+
+describe('política de los flujos en el lienzo', () => {
+  const model = demoModel();
+  const view = model.views['datacenter-red-prod']!;
+  const edges = deriveEdges(model, view, none, none, none);
+  const edge = (id: string) => edges.find((e) => e.id === id)!;
+
+  it('la línea lleva la política con la que se dibuja', () => {
+    expect(edge('vlan-cajeros--vlan-sucursales').data).toMatchObject({ policy: 'denied', bidirectional: true });
+    expect(edge('equipo-redes--fw-perimetral').data!.policy).toBe('conditional');
+    expect(edge('sonda-monitoreo--enlace-sucursales').data!.policy).toBe('optional');
+    // Con un protocolo permitido, la flecha es normal: el denegado se marca en su renglón.
+    expect(edge('sonda-monitoreo--cajeros').data!.policy).toBeUndefined();
+    expect(edge('sonda-monitoreo--consola-monitoreo').data!.policy).toBeUndefined();
+  });
+
+  it('por lo denegado y lo deshabilitado no corre el flujo animado', () => {
+    const off: Relation = { ...model.relations['sonda-monitoreo--consola-monitoreo']!, policy: 'disabled', protocols: ['syslog'] };
+    const next = { ...model, relations: { ...model.relations, [off.id]: off } };
+    const drawn = deriveEdges(next, view, none, none, none).find((e) => e.id === off.id)!;
+    expect(drawn.data).toMatchObject({ policy: 'disabled', flow: null });
+    expect(edge('vlan-cajeros--vlan-sucursales').data!.flow).toBeNull();
+  });
+});
+
+describe('flechas que entran a un marco por arriba', () => {
+  const model = demoModel();
+  const view = model.views['home-banking-despliegue-prod']!;
+  const rect = (id: string): Rect => ({ x: view.nodes[id]!.x, y: view.nodes[id]!.y, ...sizeOf(model.elements[id]!, view.nodes[id]!) });
+
+  it('llevan los marcos a los que entran y pasan al costado de sus títulos', () => {
+    const edges = deriveEdges(model, view, new Set(), new Set(), new Set());
+    const session = edges.find((e) => e.source === 'plataforma' && e.target === 'bastion-prod')!;
+    const titles = session.data!.titles!;
+    expect(titles.map((t) => t.id).sort()).toEqual(['aws-prod', 'subnet-publica-prod', 'vpc-prod']);
+    const frames = titles.map((t) => {
+      const frame = rect(t.id);
+      return { frame, title: { x: frame.x + t.x, y: frame.y + t.y, w: t.w, h: t.h } };
+    });
+    // Derecha, pisaría el título de un marco al que entra; con el desvío, ninguno.
+    const crossings = (via: { x: number; y: number }[]) => {
+      const ends = edgeEnds(rect('plataforma'), rect('bastion-prod'), { points: via });
+      const chain = [{ x: ends.sourceX, y: ends.sourceY }, ...via, { x: ends.targetX, y: ends.targetY }];
+      return frames.filter(({ title }) => chain.some((p, i) => i + 1 < chain.length && segmentCrosses(p, chain[i + 1]!, title))).length;
+    };
+    const via = titleDetour(rect('plataforma'), rect('bastion-prod'), frames);
+    expect(crossings([])).toBeGreaterThanOrEqual(1);
+    expect(via.length).toBeGreaterThanOrEqual(1);
+    expect(crossings(via)).toBe(0);
+    // No se guarda nada: el lienzo no tiene estilo para esa flecha.
+    expect(view.edges?.['plataforma--bastion-prod']).toBeUndefined();
+  });
+
+  it('una flecha que no entra ni sale de ningún marco no lleva nada', () => {
+    const edges = deriveEdges(model, view, new Set(), new Set(), new Set());
+    const inside = edges.find((e) => e.source === 'cdn-prod' && e.target === 'web-app-prod')!;
+    expect(inside.data!.titles).toBeUndefined();
   });
 });

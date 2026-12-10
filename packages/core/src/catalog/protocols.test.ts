@@ -2,16 +2,21 @@ import { describe, expect, it } from 'vitest';
 import { edgeLabelParts, edgeLabelSize, edgeLabelSizes } from '../layout/elk.ts';
 import { invertRelationPatch } from '../ops/commands.ts';
 import type { Relation } from '../schema/index.ts';
+import { InfraNode } from '../schema/index.ts';
 import { Relation as RelationSchema } from '../schema/index.ts';
 import {
+  carriesTraffic,
   channelFields,
   findProtocol,
   protocolIds,
   relationBack,
   relationBackWith,
   relationChannels,
+  relationPolicies,
+  relationPolicy,
   relationPorts,
   relationTechLines,
+  relationTechRows,
   relationTechnology,
   relationTechnologyBothWays,
   relationUsage,
@@ -166,5 +171,120 @@ describe('ida y vuelta: cada sentido con lo suyo', () => {
       back: { label: 'Autentica', protocols: [{ id: 'ldap', ports: [389] }] },
     });
     expect(invertRelationPatch(rel({ label: 'Lee' }))).toEqual({ from: 'b', to: 'a' });
+  });
+});
+
+describe('política de un flujo', () => {
+  const edge = (r: Relation) => ({ relations: [r], implied: false });
+
+  it('el formato la acepta en la relación y en cada protocolo', () => {
+    const ok = RelationSchema.safeParse(
+      rel({ policy: 'conditional', when: 'Solo en la ventana de cambios', protocols: [{ id: 'ssh', policy: 'denied' }, { id: 'syslog', ports: [514], policy: 'disabled', when: 'Se habilita si hace falta' }] }),
+    );
+    expect(ok.success).toBe(true);
+    expect(RelationSchema.safeParse(rel({ policy: 'bloqueado' as never })).success).toBe(false);
+    expect(RelationSchema.safeParse(rel({ when: '' })).success).toBe(false);
+  });
+
+  it('cada protocolo lleva la suya y vuelve igual al archivo', () => {
+    const r = rel({ protocols: [{ id: 'https', ports: [443] }, { id: 'ssh', ports: [22], policy: 'denied' }] });
+    expect(relationChannels(r)).toEqual([{ id: 'https', ports: [443] }, { id: 'ssh', ports: [22], policy: 'denied' }]);
+    expect(channelFields(relationChannels(r)).protocols).toEqual(r.protocols);
+    // Sin puertos, la política alcanza para que la entrada sea un objeto.
+    expect(channelFields([{ id: 'ssh', ports: [], policy: 'denied' }]).protocols).toEqual([{ id: 'ssh', policy: 'denied' }]);
+    expect(channelFields([{ id: 'rdp', ports: [], policy: 'conditional', when: 'Con ticket' }]).protocols).toEqual([{ id: 'rdp', policy: 'conditional', when: 'Con ticket' }]);
+  });
+
+  it('la flecha se dibuja como su protocolo más abierto', () => {
+    expect(relationPolicy(rel({}))).toBe('allowed');
+    expect(relationPolicy(rel({ policy: 'denied' }))).toBe('denied');
+    expect(relationPolicy(rel({ protocols: ['https', { id: 'ssh', policy: 'denied' }] }))).toBe('allowed');
+    expect(relationPolicy(rel({ policy: 'denied', protocols: ['ssh', 'rdp'] }))).toBe('denied');
+    expect(relationPolicy(rel({ policy: 'denied', protocols: ['ssh', { id: 'https', policy: 'optional' }] }))).toBe('optional');
+    // La vuelta también cuenta.
+    expect(relationPolicy(rel({ policy: 'denied', direction: 'bidirectional', protocols: ['ssh'], back: { protocols: [{ id: 'https', policy: 'allowed' }] } }))).toBe('allowed');
+    expect(relationPolicies(rel({ protocols: ['https', { id: 'ssh', policy: 'denied' }] }))).toEqual(['allowed', 'denied']);
+  });
+
+  it('lo denegado y lo deshabilitado no es una dependencia', () => {
+    expect(carriesTraffic(rel({ policy: 'optional' }))).toBe(true);
+    expect(carriesTraffic(rel({ policy: 'conditional', when: 'Con ticket' }))).toBe(true);
+    expect(carriesTraffic(rel({ policy: 'disabled' }))).toBe(false);
+    expect(carriesTraffic(rel({ policy: 'denied' }))).toBe(false);
+    expect(carriesTraffic(rel({ protocols: ['https', { id: 'ssh', policy: 'denied' }] }))).toBe(true);
+    // Para los chequeos solo cuentan los protocolos por los que pasa algo.
+    const mixed = rel({ protocols: [{ id: 'https', ports: [443] }, { id: 'ssh', ports: [22], policy: 'denied' }, { id: 'syslog', ports: [514], policy: 'disabled' }] });
+    expect(relationUsage(mixed)).toEqual({ protocols: ['https'], ports: [443] });
+  });
+
+  it('el renglón que no sigue a la flecha lo dice', () => {
+    const r = rel({
+      protocols: [
+        { id: 'https', ports: [443] },
+        { id: 'syslog', ports: [514], policy: 'disabled' },
+        { id: 'ssh', ports: [22], policy: 'denied' },
+        { id: 'rdp', ports: [3389], policy: 'conditional', when: 'solo con ticket' },
+      ],
+    });
+    expect(relationTechRows(r)).toEqual([
+      { text: 'HTTPS :443' },
+      { text: 'Syslog :514', mark: { policy: 'disabled' } },
+      { text: 'SSH :22', mark: { policy: 'denied' } },
+      { text: 'RDP :3389', mark: { policy: 'conditional', when: 'solo con ticket' } },
+    ]);
+    expect(relationTechLines(r)).toEqual(['HTTPS :443', 'Syslog :514 (deshabilitado)', 'SSH :22 (denegado)', 'RDP :3389 (solo con ticket)']);
+    expect(relationTechnologyBothWays(r)).toBe('HTTPS :443 · Syslog :514 (deshabilitado) · SSH :22 (denegado) · RDP :3389 (solo con ticket)');
+    // Toda denegada, no hay nada que marcar: lo dice la flecha.
+    expect(relationTechRows(rel({ policy: 'denied', protocols: [{ id: 'ssh', ports: [22] }] }))).toEqual([{ text: 'SSH :22' }]);
+    // Sin puertos van juntos los que comparten política.
+    expect(relationTechLines(rel({ protocols: ['https', 'grpc', { id: 'ssh', policy: 'denied' }] }))).toEqual(['HTTPS, gRPC', 'SSH (denegado)']);
+  });
+
+  it('la etiqueta del lienzo lleva las marcas y la condición', () => {
+    const r = rel({ label: 'Consulta', policy: 'conditional', when: 'Solo con un cambio aprobado', protocols: [{ id: 'snmp', ports: [161] }, { id: 'ssh', ports: [22], policy: 'denied' }] });
+    expect(edgeLabelParts(edge(r))).toMatchObject({ label: 'Consulta', when: 'Solo con un cambio aprobado', techLines: ['SNMP :161', 'SSH :22'], marks: [undefined, { policy: 'denied' }] });
+    // Sin marcas no hay campo: lo permitido se dibuja como siempre.
+    expect(edgeLabelParts(edge(rel({ label: 'Lee', protocols: ['https'] })))).toEqual({ label: 'Lee', tech: 'HTTPS', techLines: ['HTTPS'] });
+    // Una denegación sin etiqueta dice lo que es.
+    expect(edgeLabelParts(edge(rel({ policy: 'denied' }))).label).toBe('Denegado');
+    expect(edgeLabelParts(edge(rel({ policy: 'optional' }))).label).toBeUndefined();
+  });
+
+  it('la marca y la condición ocupan lugar en la etiqueta', () => {
+    const plain = edgeLabelSize(edge(rel({ label: 'Envía', protocols: [{ id: 'syslog', ports: [514] }] })))!;
+    const marked = edgeLabelSize(edge(rel({ label: 'Envía', protocols: [{ id: 'https', ports: [443] }, { id: 'syslog', ports: [514], policy: 'disabled' }] })))!;
+    expect(marked.width).toBeGreaterThan(plain.width);
+    const bare = edgeLabelSize(edge(rel({ label: 'Administra' })))!;
+    const conditioned = edgeLabelSize(edge(rel({ label: 'Administra', policy: 'conditional', when: 'Solo con un cambio aprobado' })))!;
+    expect(conditioned.height).toBeGreaterThan(bare.height);
+    expect(conditioned.width).toBeGreaterThan(bare.width);
+  });
+});
+
+describe('catálogo de despliegue: gateways, bastión y PAM', () => {
+  it('distingue el gateway de red del de APIs y suma bastión y PAM', async () => {
+    const { INFRA_TYPE_LABEL, suggestDeploymentTypes } = await import('./index.ts');
+    expect(INFRA_TYPE_LABEL.gateway).toBe('Gateway');
+    expect(INFRA_TYPE_LABEL['api-gateway']).toBe('API gateway');
+    expect(INFRA_TYPE_LABEL.bastion).toBe('Bastión / jump host');
+    expect(INFRA_TYPE_LABEL.pam).toBe('PAM');
+    expect(suggestDeploymentTypes('api gateway').infra).toEqual(['api-gateway']);
+    expect(suggestDeploymentTypes('gateway').infra).toEqual(['gateway', 'api-gateway']);
+    expect(suggestDeploymentTypes('bastión').infra).toEqual(['bastion']);
+    expect(suggestDeploymentTypes('jump host').infra).toEqual(['bastion']);
+    expect(suggestDeploymentTypes('pam').infra).toEqual(['pam']);
+  });
+
+  it('los archivos que ya dicen gateway siguen valiendo', () => {
+    for (const type of ['gateway', 'api-gateway', 'bastion', 'pam']) {
+      expect(InfraNode.safeParse({ id: 'x', kind: 'infra', name: 'X', infra: { type } }).success).toBe(true);
+    }
+    expect(InfraNode.safeParse({ id: 'x', kind: 'infra', name: 'X', infra: { type: 'jumpbox' } }).success).toBe(false);
+  });
+
+  it('LDAPS es un protocolo de identidad, con su puerto', () => {
+    expect(findProtocol('ldaps')).toMatchObject({ name: 'LDAPS', port: 636, group: 'identity' });
+    expect(findProtocol('ldap')).toMatchObject({ port: 389 });
+    expect(relationTechLines({ protocols: [{ id: 'ldaps', ports: [636] }] })).toEqual(['LDAPS :636']);
   });
 });

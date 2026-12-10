@@ -3,8 +3,10 @@ import {
   Comment as CommentSchema,
   Element as ElementSchema,
   Flow as FlowSchema,
+  Id as IdSchema,
   Relation as RelationSchema,
   View as ViewSchema,
+  ViewNote as ViewNoteSchema,
   WorkspaceMeta as WorkspaceSchema,
   type Comment,
   type EdgeStyle,
@@ -14,6 +16,7 @@ import {
   type NodeLayout,
   type Relation,
   type View,
+  type ViewNote,
   type WorkspaceMeta,
 } from '../schema/index.ts';
 import { canHaveParent } from '../rules/hierarchy.ts';
@@ -48,6 +51,8 @@ export type Op =
   | { type: 'view.place'; view: Id; nodes: Record<Id, NodeLayout> }
   | { type: 'view.unplace'; view: Id; ids: Id[] }
   | { type: 'view.edge'; view: Id; relation: Id; style: EdgeStyle | null }
+  /** Pone, cambia o (con `null`) quita una nota del lienzo. */
+  | { type: 'view.note'; view: Id; id: Id; note: ViewNote | null }
   | { type: 'workspace.update'; patch: WorkspacePatch }
   | { type: 'flow.add'; flow: Flow }
   | { type: 'flow.update'; id: Id; patch: FlowPatch }
@@ -106,6 +111,8 @@ export function applyOp(model: Model, op: Op): ApplyResult {
       return unplaceNodes(model, op.view, op.ids);
     case 'view.edge':
       return setEdgeStyle(model, op.view, op.relation, op.style);
+    case 'view.note':
+      return setNote(model, op.view, op.id, op.note);
     case 'workspace.update':
       return updateWorkspace(model, op.patch);
     case 'flow.add':
@@ -297,6 +304,13 @@ function removeElement(model: Model, id: Id): ApplyResult {
       const groups = (el.groups ?? []).filter((g) => !targetSet.has(g));
       steps.push({ type: 'element.update', id: member, patch: { groups: groups.length ? groups : null } });
     }
+  }
+
+  // Las interfaces de otros equipos que estaban en una red que se va.
+  for (const el of Object.values(model.elements).sort((a, b) => a.id.localeCompare(b.id))) {
+    if (targetSet.has(el.id) || (el.kind !== 'node' && el.kind !== 'infra') || !el.interfaces?.some((i) => targetSet.has(i.network))) continue;
+    const interfaces = el.interfaces.filter((i) => !targetSet.has(i.network));
+    steps.push({ type: 'element.update', id: el.id, patch: { interfaces: interfaces.length ? interfaces : null } });
   }
 
   let current = model;
@@ -501,9 +515,39 @@ function unplaceNodes(model: Model, viewId: Id, ids: Id[]): ApplyResult {
     restore[id] = prev;
     delete nextNodes[id];
   }
+  // Las notas ancladas a lo que sale quedan donde estaban, sueltas.
+  const inverses: Op[] = [{ type: 'view.place', view: viewId, nodes: restore }];
+  let notes = view.notes;
+  for (const [noteId, note] of Object.entries(view.notes ?? {})) {
+    const anchor = note.element ? restore[note.element] : undefined;
+    if (!anchor) continue;
+    const { element: _element, ...rest } = note;
+    notes = { ...notes, [noteId]: { ...rest, x: round(anchor.x + note.x), y: round(anchor.y + note.y) } };
+    inverses.push({ type: 'view.note', view: viewId, id: noteId, note });
+  }
   return {
-    model: { ...model, views: setRecord(model.views, viewId, { ...view, nodes: nextNodes }) },
-    inverse: { type: 'view.place', view: viewId, nodes: restore },
+    model: { ...model, views: setRecord(model.views, viewId, { ...view, nodes: nextNodes, ...(notes ? { notes } : {}) }) },
+    inverse: batch(inverses),
+  };
+}
+
+function setNote(model: Model, viewId: Id, noteId: Id, note: ViewNote | null): ApplyResult {
+  const view = getView(model, viewId);
+  const prev = view.notes?.[noteId] ?? null;
+  const notes = { ...(view.notes ?? {}) };
+  if (note) {
+    if (!IdSchema.safeParse(noteId).success) throw new OpError('invalid-note', `ID de nota inválido: "${noteId}"`);
+    const parsed = ViewNoteSchema.safeParse(note);
+    if (!parsed.success) throw new OpError('invalid-note', formatIssues(parsed.error));
+    const next = parsed.data;
+    if (next.element && !view.nodes[next.element]) throw new OpError('missing-node', `La nota se ancla a "${next.element}", que no está en el lienzo "${view.name}"`);
+    notes[noteId] = { ...next, x: round(next.x), y: round(next.y), ...(next.w !== undefined ? { w: round(next.w) } : {}) };
+  } else delete notes[noteId];
+  const nextView: View = { ...view, notes };
+  if (!Object.keys(notes).length) delete nextView.notes;
+  return {
+    model: { ...model, views: setRecord(model.views, viewId, nextView) },
+    inverse: { type: 'view.note', view: viewId, id: noteId, note: prev },
   };
 }
 

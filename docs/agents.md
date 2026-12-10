@@ -117,6 +117,9 @@ En Claude Desktop, Cursor u otro cliente MCP la configuración es la misma (`com
 | `place` / `unplace` | Ubica o quita elementos existentes de un lienzo |
 | `layout_view` | Orden automático por capas (lo mismo que `Shift+L` en la app) |
 | `set_edge_style` | Forma de una relación (curved, straight, step) u ocultarla en un lienzo |
+| `set_note` | Nota de un lienzo: un texto a la vista en el diagrama, que sale en la exportación. Con `on` queda anclada a un elemento; con `id` cambia una existente y con `remove` la quita |
+| `set_threat` | Registra, cambia o quita (`remove`) una amenaza del modelado de amenazas en un elemento o una relación (`target`): `id`, `title`, `severity` y los `controls` que la mitigan |
+| `set_control` | Registra, cambia o quita un control en el elemento o la relación donde se aplica; las amenazas lo nombran por su `id` |
 | `update_workspace` | Nombre, descripción, organización, lienzo por defecto |
 | `list_flows` / `get_flow` | Flujos (recorridos paso a paso); `get_flow` trae el YAML del flujo, los pasos numerados como en la app (`1`, `5A.2`) con su título visible y la relación que dibuja cada mensaje, el texto legible y sus avisos |
 | `create_flow` | Crea un flujo, vacío o con sus pasos; `view` es el lienzo donde arranca la presentación |
@@ -126,7 +129,7 @@ En Claude Desktop, Cursor u otro cliente MCP la configuración es la misma (`com
 | `add_comment` | Comentario en un lienzo; con `element` queda anclado (sin `view`, va al lienzo donde el elemento está con sus hermanos) y sin `x`/`y` se ubica solo |
 | `reply_comment` / `resolve_comment` / `delete_comment` | Responder, resolver (o reabrir con `resolved: false`) y borrar |
 | `validate` | Sintaxis, esquema, referencias y reglas C4 (`ok: false` si hay errores) |
-| `analyze` | Huérfanos, ciclos de dependencias, violaciones C4, relaciones sin protocolo y hotspots de riesgo |
+| `analyze` | Huérfanos, ciclos de dependencias, violaciones C4, relaciones sin protocolo, hotspots de riesgo, los datos marcados como pendientes (`pending`) y las amenazas con sus controles (`threats`) |
 | `simulate` | Simulación de carga: uso de cada parte con un tráfico dado, qué se satura, a quién frena y hasta cuánto aguanta (es un modelo: marca las capacidades supuestas) |
 | `export` | Mermaid, C4-PlantUML, Structurizr DSL o JSON |
 
@@ -279,10 +282,13 @@ Los elementos y lienzos se indican por ID o por nombre.
 |---|---|
 | `aegon init [carpeta] [--name] [--demo]` | Crea un workspace vacío o el de ejemplo (respeta los archivos que ya haya en la carpeta) |
 | `aegon validate [--strict] [--info]` | Valida formato, referencias y reglas C4. Sale con 1 si hay errores (o avisos con `--strict`) |
-| `aegon lint [--strict] [--hotspots n]` | Validación + análisis: huérfanos, ciclos, violaciones C4, relaciones sin protocolo, hotspots |
+| `aegon lint [--strict] [--hotspots n]` | Validación + análisis: huérfanos, ciclos, violaciones C4, relaciones sin protocolo, hotspots, datos pendientes y amenazas |
 | `aegon add <kind> <nombre> [--parent] [--view] …` | Agrega un elemento (`aegon add --help` lista todas las opciones) |
-| `aegon connect <desde> <hasta> [--label] [--protocols a,b]` | Conecta dos elementos (una relación por par) |
+| `aegon connect <desde> <hasta> [--label] [--protocols a,b] [--refs a,b]` | Conecta dos elementos (una relación por par) |
 | `aegon layout <lienzo> [--ids a,b]` | Ordena un lienzo automáticamente |
+| `aegon note <lienzo> [texto] [--on <elemento>] [--tone <tono>]` | Pone una nota en un lienzo (con `--id`, la cambia; con `--remove`, la quita) |
+| `aegon threat <dónde> <id> [título] [--severity] [--controls a,b]` | Registra una amenaza en un elemento o una relación (con `--remove`, la quita) |
+| `aegon control <dónde> <id> [título]` | Registra un control donde se aplica (con `--remove`, lo quita) |
 | `aegon diff [ref]` | Cambios semánticos del modelo respecto de un commit (`HEAD` por defecto) |
 | `aegon export mermaid\|plantuml-c4\|structurizr\|json [--view] [-o archivo]` | Exporta |
 | `aegon flows [--element id]` | Lista los flujos (pasos y lienzo de cada uno) |

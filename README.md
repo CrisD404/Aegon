@@ -94,6 +94,32 @@ Un lienzo, varios niveles (ver [`docs/format.md`](docs/format.md#lienzos)):
   superior lo indica.
 - **Despliegue a la vista:** la pestaña Lienzos tiene su botón **Despliegue** y el workspace de
   ejemplo trae el despliegue de producción de Home Banking.
+- **Equipos en varias redes:** un servidor, una VM o un firewall lleva una interfaz por cada red a
+  la que está conectado (`interfaces`), con su IP y, en la que sale, su puerta de enlace. En el
+  lienzo cada una es un puerto enchufado al borde de su red, unido al equipo por un cable, y las
+  flechas llegan al puerto por el que pasa el tráfico. El ejemplo trae la red de monitoreo de un
+  datacenter con una sonda en tres VLAN.
+- **Política de los flujos:** una relación, o un protocolo dentro de ella, puede ser opcional,
+  estar deshabilitado, depender de una condición o tener que estar denegado (`policy`, `when`). El
+  lienzo y la exportación lo dibujan distinto (lo denegado, en rojo y terminado en ⊘) y lo explican
+  en la leyenda; lo que no pasa no cuenta como dependencia, y Aegon avisa si un flujo abierto cruza
+  una denegación.
+- **Datos de red y pendientes:** una subred lleva su VLAN y su puerta de enlace (`node.vlan`,
+  `node.gateway`) además del CIDR, y el marco los muestra. Lo que todavía no está definido se marca
+  con `pending` en un elemento, una interfaz o una relación: se ve en ámbar en el lienzo y en la
+  exportación, y el panel Salud y `aegon lint` listan todo lo que falta.
+- **Trazabilidad con el modelado de amenazas:** cada flujo lleva a la vista sus identificadores (el
+  del modelado de amenazas, la regla del firewall) con `refs`, también por protocolo. Elementos y
+  relaciones registran las amenazas que les caen y los controles que aplican (`threats`,
+  `controls`), y una red, su zona de confianza (`zone`). El lienzo muestra un escudo, rojo si una
+  amenaza alta o crítica no tiene control, y `aegon lint` las lista todas.
+- **Catálogo de despliegue y trazado:** la infraestructura distingue el gateway de red del de APIs
+  (`gateway`, `api-gateway`) y suma `bastion` (bastión o jump host) y `pam`; los protocolos, `ldaps`.
+  Una flecha que entra por arriba a un marco se dobla sola para no pisar su título.
+- **Notas en el lienzo:** un recuadro de texto siempre a la vista, que sale en el PNG y el PDF, para
+  lo que el diagrama tiene que decir y no es un elemento ni una relación. Se crea con click derecho
+  (o `aegon note`), se ancla al elemento del que habla y se mueve con él. Los marcos de despliegue
+  muestran además la descripción del nodo.
 
 Flujos y comentarios (ver [`docs/format.md`](docs/format.md#flujos)):
 

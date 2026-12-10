@@ -1,5 +1,8 @@
 import { ancestorsOf, hasParentCycle, indexOf, sortedValues, type Model } from '../model/index.ts';
 import { DEPLOYMENT_KINDS, INSTANCE_OF_KINDS, type Element, type FlowStep, type Id, type LeafStep, type View } from '../schema/index.ts';
+import { interfaceDiagnostics } from '../deployment/network.ts';
+import { policyDiagnostics } from './policy.ts';
+import { securityDiagnostics } from '../security/index.ts';
 import {
   KINDS_FOR_LEVEL,
   PARENT_KINDS,
@@ -107,6 +110,10 @@ export function validateModel(model: Model): Diagnostic[] {
     }
   }
 
+  out.push(...interfaceDiagnostics(model));
+  out.push(...policyDiagnostics(model));
+  out.push(...securityDiagnostics(model));
+
   const pairs = new Map<string, Id>();
   for (const rel of sortedValues(model.relations)) {
     const entity = { type: 'relation' as const, id: rel.id };
@@ -165,6 +172,11 @@ export function validateModel(model: Model): Diagnostic[] {
       else if (model.workspace.strictC4) {
         const mismatch = levelMismatch(view, el);
         if (mismatch) out.push({ severity: 'warning', code: 'level-mix', message: `${mismatch} ("${el.name}" en "${view.name}")`, entity });
+      }
+    }
+    for (const [noteId, note] of Object.entries(view.notes ?? {}).sort(([a], [b]) => a.localeCompare(b))) {
+      if (note.element && !view.nodes[note.element]) {
+        out.push({ severity: 'warning', code: 'note-anchor-missing', message: `La nota "${noteId}" del lienzo "${view.name}" está anclada a "${note.element}", que no está en el lienzo`, entity });
       }
     }
   }

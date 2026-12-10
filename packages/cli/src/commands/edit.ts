@@ -1,5 +1,5 @@
 import { KIND_LABEL, fitFramesOp } from '@aegon/core';
-import { planAddElement, planConnect, planLayout, type AddElementInput, type ConnectInput } from '../edit.ts';
+import { planAddElement, planConnect, planControl, planLayout, planNote, planThreat, type AddElementInput, type ConnectInput, type NoteInput, type SecurityInput, type SecurityPlan, type ThreatInput } from '../edit.ts';
 import { json, planJson, planSummary, type Io } from '../io.ts';
 import type { Workspace } from '../workspace.ts';
 
@@ -23,6 +23,44 @@ export async function add(io: Io, ws: Workspace, input: AddElementInput, opts: {
   io.stdout(`  ${planSummary(written)}\n`);
   return 0;
 }
+
+const NOTE_RESULT = { created: 'Nota agregada', updated: 'Nota actualizada', removed: 'Nota quitada', unchanged: 'Sin cambios en la nota' } as const;
+
+/** `aegon note <lienzo> [texto]` */
+export async function note(io: Io, ws: Workspace, input: NoteInput, opts: { json: boolean }): Promise<number> {
+  const plan = planNote(ws.model, input);
+  const written = plan.op ? (await ws.apply(plan.op)).plan : null;
+  if (opts.json) {
+    json(io, { result: plan.result, view: plan.view, id: plan.id, note: plan.note, ...(written ? planJson(written) : { written: [], deleted: [] }) });
+    return 0;
+  }
+  const on = plan.note?.element ? `, sobre ${ws.model.elements[plan.note.element]?.name ?? plan.note.element}` : '';
+  io.stdout(`✓ ${NOTE_RESULT[plan.result]}: ${plan.id} en ${plan.view}${on}\n`);
+  if (written) io.stdout(`  ${planSummary(written)}\n`);
+  return 0;
+}
+
+const SECURITY_RESULT = { created: 'registrada en', updated: 'actualizada en', removed: 'quitada de', unchanged: 'sin cambios en' } as const;
+
+async function security(io: Io, ws: Workspace, noun: string, plan: SecurityPlan<unknown>, opts: { json: boolean }): Promise<number> {
+  const written = plan.op ? (await ws.apply(plan.op)).plan : null;
+  if (opts.json) {
+    json(io, { result: plan.result, target: plan.target, id: plan.id, [noun === 'Amenaza' ? 'threat' : 'control']: plan.value, warnings: plan.warnings, ...(written ? planJson(written) : { written: [], deleted: [] }) });
+    return 0;
+  }
+  warn(io, plan.warnings);
+  // "Control" es masculino: registrado, actualizado, quitado.
+  const verb = noun === 'Amenaza' ? SECURITY_RESULT[plan.result] : SECURITY_RESULT[plan.result].replace(/a (en|de)$/, 'o $1');
+  io.stdout(`✓ ${noun} ${plan.id} ${verb} ${plan.name} (${plan.target.id})\n`);
+  if (written) io.stdout(`  ${planSummary(written)}\n`);
+  return 0;
+}
+
+/** `aegon threat <dónde> <id> [título]` */
+export const threat = (io: Io, ws: Workspace, input: ThreatInput, opts: { json: boolean }) => security(io, ws, 'Amenaza', planThreat(ws.model, input), opts);
+
+/** `aegon control <dónde> <id> [título]` */
+export const control = (io: Io, ws: Workspace, input: SecurityInput, opts: { json: boolean }) => security(io, ws, 'Control', planControl(ws.model, input), opts);
 
 const RESULT_TEXT = {
   created: 'Relación creada',

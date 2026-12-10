@@ -1,4 +1,5 @@
-import { ArrowUpRight } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { ArrowUpRight, ChevronDown, Clock, Trash2 } from 'lucide-react';
 import {
   INFRA_TYPES,
   INFRA_TYPE_LABEL,
@@ -8,14 +9,20 @@ import {
   NODE_TYPE_LABEL,
   canHaveParent,
   deploymentPath,
+  networkCandidates,
+  networkGateway,
+  nextInterfaceName,
+  parseCidr,
+  pendingText,
   sortedValues,
   type Element,
   type ElementPatch,
+  type NetworkInterface,
   type NodeDetails,
 } from '@aegon/core';
 import { useWorkspace } from '../store/workspace.ts';
 import { revealElement } from '../lib/actions.ts';
-import { Field, Select, TagInput, TextInput, summarize } from '../ui/primitives.tsx';
+import { Field, Select, TagInput, TextInput, cn, summarize } from '../ui/primitives.tsx';
 
 type Update = (patch: ElementPatch, field: string) => void;
 type DeploymentElement = Extract<Element, { kind: 'node' | 'infra' | 'instance' }>;
@@ -111,22 +118,176 @@ export function nodeDetailsSummary(el: NodeElement): string {
 
 /** Datos de red (sección "Red"): direcciones e ID del recurso en el proveedor. */
 export function NetworkFields({ el, update }: { el: DeploymentElement; update: Update }) {
+  // VLAN y puerta de enlace son de una red: se ofrecen ahí (o donde ya estén cargadas).
+  const isNetwork = el.kind === 'node' && (el.node.type === 'network' || el.node.type === 'subnet' || el.node.vlan !== undefined || el.node.gateway !== undefined);
   return (
     <>
+      {el.kind === 'node' && isNetwork ? (
+        <div className="grid grid-cols-[88px_1fr] gap-3">
+          <Field label="VLAN">
+            <DraftInput
+              value={el.node.vlan ? String(el.node.vlan) : ''}
+              onCommit={(v) => {
+                const n = Math.round(Number(v));
+                if (!v) setNodeDetails(el, update, { vlan: undefined });
+                else if (n >= 1 && n <= 4094) setNodeDetails(el, update, { vlan: n });
+              }}
+              inputMode="numeric"
+              placeholder="ID"
+              title="ID de la VLAN (1 a 4094)"
+              className="font-mono text-[12px]"
+              data-testid="network-vlan"
+            />
+          </Field>
+          <Field label="Puerta de enlace">
+            <DraftInput value={el.node.gateway ?? ''} onCommit={(v) => setNodeDetails(el, update, { gateway: v || undefined })} placeholder="10.0.0.1" className="font-mono text-[12px]" data-testid="network-gateway" />
+          </Field>
+        </div>
+      ) : null}
       <Field label="Direcciones" hint="IPs, CIDRs, hosts o URLs">
         <TagInput values={el.addresses ?? []} onChange={(v) => update({ addresses: v.length ? v : null }, 'addresses')} placeholder="10.0.0.12, app.example.com:8443…" renderChip={(v) => <span className="font-mono text-[11px]">{v}</span>} />
       </Field>
       <Field label="ID del recurso" hint="vpc-…, sg-…, i-…, ARN">
         <TextInput value={el.resource ?? ''} onChange={(e) => update({ resource: e.target.value.trim() ? e.target.value : null }, 'resource')} placeholder="Opcional" className="font-mono text-[12px]" />
       </Field>
+      {el.kind === 'node' || el.kind === 'infra' ? <InterfacesField el={el} update={update} /> : null}
     </>
   );
 }
 
-/** Resumen de `NetworkFields`: `10.20.0.0/16 +2 · vpc-0a1b`. */
+type Networked = Extract<Element, { kind: 'node' | 'infra' }>;
+
+/** Texto que se sigue escribiendo aunque todavía no sea válido: avisa solo los valores que sirven. */
+function DraftInput({ value, onCommit, required, ...rest }: { value: string; onCommit: (v: string) => void; required?: boolean } & Omit<React.ComponentProps<typeof TextInput>, 'value' | 'onChange'>) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  return (
+    <TextInput
+      {...rest}
+      value={draft}
+      onChange={(e) => {
+        setDraft(e.target.value);
+        const next = e.target.value.trim();
+        if (next || !required) onCommit(next);
+      }}
+      onBlur={() => setDraft(value)}
+      onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+    />
+  );
+}
+
+/**
+ * Interfaces de red del equipo: una fila por red a la que está conectado. Cerrada, cada una es un
+ * renglón (`eth0 · VLAN de gestión · 10.50.10.5`); al tocarla se abre para editarla. Conectar a otra
+ * red es elegirla: el nombre sigue la serie y la IP se carga después.
+ */
+function InterfacesField({ el, update }: { el: Networked; update: Update }) {
+  const model = useWorkspace((s) => s.model);
+  const interfaces = el.interfaces ?? [];
+  const [open, setOpen] = useState<number | null>(null);
+  const networks = useMemo(() => networkCandidates(model, el.id), [model, el.id]);
+  const options = networks.map((n) => {
+    const cidr = n.addresses?.find((a) => parseCidr(a));
+    return { value: n.id, label: cidr ? `${n.name} · ${cidr}` : n.name };
+  });
+  const write = (next: NetworkInterface[], step: string) => update({ interfaces: next.length ? next : null }, step);
+  const change = (index: number, patch: Partial<Record<'name' | 'network' | 'address' | 'gateway', string>> & { pending?: string }) => {
+    const next = interfaces.map((iface, i) => {
+      if (i !== index) return iface;
+      const { pending, ...fields } = patch;
+      const merged: Record<string, unknown> = { ...iface, ...fields };
+      for (const key of ['address', 'gateway']) if (!merged[key]) delete merged[key];
+      // En el inspector, una interfaz lleva un pendiente: lo que falta, en una frase.
+      if (pending !== undefined) {
+        if (pending.trim()) merged.pending = [pending.trim()];
+        else delete merged.pending;
+      }
+      return merged as unknown as NetworkInterface;
+    });
+    write(next, `interfaces:${index}`);
+  };
+  return (
+    <div className="flex flex-col gap-1.5" data-testid="interfaces">
+      <span className="flex items-center justify-between text-[11.5px] font-medium text-fg-subtle">
+        Interfaces de red
+        <span className="font-normal">Una por cada red del equipo</span>
+      </span>
+      {interfaces.map((iface, i) => {
+        const network = model.elements[iface.network];
+        const expanded = open === i;
+        return (
+          <div key={i} className={cn('rounded-md border border-line', expanded && 'bg-raised')} data-testid={`interface-${i}`}>
+            <button
+              type="button"
+              className="flex h-8 w-full items-center gap-1.5 px-2 text-left font-mono text-[11.5px] text-fg-muted hover:text-fg"
+              onClick={() => setOpen(expanded ? null : i)}
+              aria-expanded={expanded}
+            >
+              <span className="font-semibold text-fg">{iface.name}</span>
+              <span className="min-w-0 flex-1 truncate">
+                {[network?.name ?? `${iface.network} (no existe)`, iface.address].filter(Boolean).join(' · ')}
+                {iface.gateway ? ` → gw ${iface.gateway}` : ''}
+              </span>
+              {iface.pending?.length ? <Clock size={12} className="shrink-0 text-warn" aria-label="Tiene datos pendientes" /> : null}
+              <ChevronDown size={12} className={cn('shrink-0 text-fg-subtle transition-transform', expanded && 'rotate-180')} />
+            </button>
+            {expanded ? (
+              <div className="flex flex-col gap-1.5 px-2 pb-2">
+                <div className="flex items-center gap-1.5">
+                  <div className="w-[76px] shrink-0">
+                    <DraftInput value={iface.name} required onCommit={(v) => change(i, { name: v })} aria-label="Nombre de la interfaz" className="h-8 font-mono text-[12px]" data-testid={`interface-name-${i}`} />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <Select value={network ? iface.network : undefined} onChange={(v) => v && change(i, { network: v })} options={options} placeholder={network ? undefined : 'Elegí la red'} />
+                  </div>
+                  <button
+                    type="button"
+                    aria-label={`Quitar ${iface.name}`}
+                    title="Quitar la interfaz"
+                    className="grid h-8 w-8 shrink-0 place-items-center rounded-sm text-fg-subtle hover:bg-hover hover:text-fg"
+                    onClick={() => {
+                      setOpen(null);
+                      write(interfaces.filter((_, j) => j !== i), `interfaces-${interfaces.length}`);
+                    }}
+                    data-testid={`interface-remove-${i}`}
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <DraftInput value={iface.address ?? ''} onCommit={(v) => change(i, { address: v })} placeholder="IP" aria-label="IP de la interfaz" className="h-8 font-mono text-[12px]" data-testid={`interface-address-${i}`} />
+                  <DraftInput value={iface.gateway ?? ''} onCommit={(v) => change(i, { gateway: v })} placeholder="Sin gateway" aria-label="Puerta de enlace" title={`Puerta de enlace por la que sale. Vacío: la interfaz solo ve su red.${networkGateway(network) ? ` La de esta red es ${networkGateway(network)}` : ''}`} className="h-8 font-mono text-[12px]" data-testid={`interface-gateway-${i}`} />
+                </div>
+                <DraftInput value={pendingText(iface.pending)} onCommit={(v) => change(i, { pending: v })} placeholder="¿Falta definir algo? IP por asignar…" aria-label="Dato pendiente de la interfaz" className="h-8 text-[12px]" data-testid={`interface-pending-${i}`} />
+              </div>
+            ) : null}
+          </div>
+        );
+      })}
+      {options.length ? (
+        <Select
+          value={undefined}
+          onChange={(v) => {
+            if (!v) return;
+            setOpen(interfaces.length);
+            write([...interfaces, { name: nextInterfaceName(interfaces), network: v }], `interfaces+${interfaces.length}`);
+          }}
+          options={options}
+          placeholder={interfaces.length ? 'Conectar a otra red…' : 'Conectar a una red…'}
+        />
+      ) : (
+        <p className="m-0 text-[11.5px] leading-relaxed text-fg-subtle">Todavía no hay otra red en el modelo: creá un nodo de tipo red o subred y conectalo desde acá.</p>
+      )}
+    </div>
+  );
+}
+
+/** Resumen de `NetworkFields`: `10.20.0.0/16 +2 · vpc-0a1b · 3 interfaces`. */
 export function networkSummary(el: DeploymentElement): string {
   const addresses = el.addresses ?? [];
-  return summarize(addresses.length ? `${addresses[0]}${addresses.length > 1 ? ` +${addresses.length - 1}` : ''}` : undefined, el.resource);
+  const interfaces = el.kind === 'instance' ? 0 : (el.interfaces?.length ?? 0);
+  const vlan = el.kind === 'node' && el.node.vlan ? `VLAN ${el.node.vlan}` : undefined;
+  return summarize(vlan, addresses.length ? `${addresses[0]}${addresses.length > 1 ? ` +${addresses.length - 1}` : ''}` : undefined, el.resource, interfaces ? (interfaces === 1 ? '1 interfaz' : `${interfaces} interfaces`) : undefined);
 }
 
 function InstanceFields({ el, update }: { el: Extract<Element, { kind: 'instance' }>; update: Update }) {

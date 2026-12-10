@@ -250,6 +250,34 @@ describe('aegon add (despliegue)', () => {
     expect(api.y).toBeGreaterThan(ocp.y);
     expect((await cli(dir, 'validate')).code).toBe(0);
   });
+
+  it('un equipo en varias redes lleva una interfaz por red', async () => {
+    const base = applyOp(sampleModel(), {
+      type: 'batch',
+      ops: [
+        { type: 'element.add', element: { id: 'vlan-a', kind: 'node', name: 'VLAN A', node: { type: 'subnet' }, addresses: ['10.50.10.0/24'] } },
+        { type: 'element.add', element: { id: 'vlan-b', kind: 'node', name: 'VLAN B', node: { type: 'subnet' }, addresses: ['10.50.20.0/24'] } },
+      ],
+    }).model;
+    const dir = tempWorkspace(base);
+    const ok = await cli(dir, 'add', 'node', 'Sonda', '--node-type', 'vm', '--interface', 'eth0:vlan-a:10.50.10.5:10.50.10.1', '--interface', 'eth1:VLAN B:10.50.20.5');
+    expect(ok.code).toBe(0);
+    expect((await modelOnDisk(dir)).elements.sonda).toMatchObject({
+      interfaces: [
+        { name: 'eth0', network: 'vlan-a', address: '10.50.10.5', gateway: '10.50.10.1' },
+        { name: 'eth1', network: 'vlan-b', address: '10.50.20.5' },
+      ],
+    });
+    expect((await cli(dir, 'validate')).code).toBe(0);
+    // Una IP fuera de la red se crea igual y se avisa; una red que no existe o mal escrita, no.
+    const off = await cli(dir, 'add', 'infra', 'Firewall', '--infra-type', 'firewall', '--interface', 'port1:vlan-a:10.99.0.1', '--json');
+    expect(off.code).toBe(0);
+    expect(JSON.parse(off.out).warnings.join(' ')).toContain('10.50.10.0/24');
+    expect((await cli(dir, 'add', 'node', 'Otra', '--interface', 'eth0:no-existe')).code).not.toBe(0);
+    expect((await cli(dir, 'add', 'node', 'Otra', '--interface', 'eth0')).code).toBe(2);
+    expect((await cli(dir, 'add', 'node', 'Otra', '--interface', 'eth0:web')).err).toContain('se conecta a una red');
+    expect((await modelOnDisk(dir)).elements.otra).toBeUndefined();
+  });
 });
 
 describe('aegon layout', () => {
@@ -479,5 +507,205 @@ describe('binario', () => {
     const help = spawnSync(process.execPath, [MAIN], { encoding: 'utf8' });
     expect(help.stdout).toContain('Uso: aegon <comando>');
     expect(spawnSync(process.execPath, [MAIN, 'nope'], { encoding: 'utf8' }).status).toBe(2);
+  });
+});
+
+describe('aegon connect --policy', () => {
+  it('la política de la relación y la de cada protocolo', async () => {
+    const dir = tempWorkspace(sampleModel());
+    const r = await cli(dir, 'connect', 'web', 'core', '-l', 'Sincroniza', '-p', 'https:443,syslog:514=disabled,ssh=denied', '--policy', 'conditional', '--when', 'Solo en la ventana de cambios');
+    expect(r.code).toBe(0);
+    expect((await modelOnDisk(dir)).relations['web--core']).toMatchObject({
+      policy: 'conditional',
+      when: 'Solo en la ventana de cambios',
+      protocols: [{ id: 'https', ports: [443] }, { id: 'syslog', ports: [514], policy: 'disabled' }, { id: 'ssh', policy: 'denied' }],
+    });
+  });
+
+  it('una denegación entera, sin protocolos', async () => {
+    const dir = tempWorkspace(sampleModel());
+    expect((await cli(dir, 'connect', 'customer', 'api', '-l', 'Sin acceso directo', '--policy', 'denied')).code).toBe(0);
+    const rel = (await modelOnDisk(dir)).relations['customer--api']!;
+    expect(rel).toMatchObject({ policy: 'denied', label: 'Sin acceso directo' });
+    expect(rel.protocols).toBeUndefined();
+  });
+
+  it('rechaza una política que no existe', async () => {
+    const dir = tempWorkspace(sampleModel());
+    const bad = await cli(dir, 'connect', 'customer', 'api', '--policy', 'bloqueado');
+    expect(bad.code).not.toBe(0);
+    const worse = await cli(dir, 'connect', 'customer', 'api', '-p', 'ssh:22=bloqueado');
+    expect(worse.code).not.toBe(0);
+    expect(worse.err).toContain('bloqueado');
+    expect((await modelOnDisk(dir)).relations['customer--api']).toBeUndefined();
+  });
+
+  it('lint avisa el flujo abierto que cruza una denegación', async () => {
+    const dir = tempWorkspace(demoModel());
+    expect((await cli(dir, 'connect', 'cajeros', 'enlace-sucursales', '-p', 'https:443')).code).toBe(0);
+    const lint = await cli(dir, 'lint');
+    expect(lint.out + lint.err).toContain('denied-transit');
+  });
+});
+
+describe('aegon note', () => {
+  it('pone una nota sobre un elemento, la cambia y la quita', async () => {
+    const dir = tempWorkspace(demoModel());
+    const VIEW = 'datacenter-red-prod';
+    const made = await cli(dir, 'note', VIEW, 'Sin salida a Internet', '--on', 'VLAN de cajeros', '--tone', 'warn', '--json');
+    expect(made.code).toBe(0);
+    const created = JSON.parse(made.out);
+    expect(created).toMatchObject({ result: 'created', view: VIEW, id: 'nota-3', note: { element: 'vlan-cajeros', tone: 'warn', text: 'Sin salida a Internet' } });
+    expect(created.written).toEqual([`views/${VIEW}.yaml`]);
+    // Adentro del marco.
+    const frame = (await modelOnDisk(dir)).views[VIEW]!.nodes['vlan-cajeros']!;
+    expect(created.note.x).toBeGreaterThanOrEqual(0);
+    expect(created.note.y).toBeLessThan(frame.h!);
+
+    // Con --id cambia esa nota: lo que no se dice queda como estaba.
+    const moved = await cli(dir, 'note', VIEW, '--id', 'nota-3', '--at=-200,900', '--width', '300');
+    expect(moved.out).toContain('Nota actualizada');
+    const note = (await modelOnDisk(dir)).views[VIEW]!.notes!['nota-3']!;
+    expect(note).toMatchObject({ element: 'vlan-cajeros', tone: 'warn', w: 300, text: 'Sin salida a Internet' });
+    expect({ x: note.x + frame.x, y: note.y + frame.y }).toEqual({ x: -200, y: 900 });
+    expect((await cli(dir, 'note', VIEW, '--id', 'nota-3', '--width', '300')).out).toContain('Sin cambios');
+    expect((await cli(dir, 'validate')).code).toBe(0);
+
+    expect((await cli(dir, 'note', VIEW, '--id', 'nota-3', '--remove')).out).toContain('Nota quitada');
+    expect(Object.keys((await modelOnDisk(dir)).views[VIEW]!.notes!)).toEqual(['sin-ruteo', 'unica-entrada']);
+  });
+
+  it('suelta, va a un lugar libre o adonde se diga', async () => {
+    const dir = tempWorkspace(sampleModel());
+    expect((await cli(dir, 'note', 'landscape', 'Borrador: falta validar con Seguridad')).code).toBe(0);
+    expect((await cli(dir, 'note', 'landscape', 'Otra', '--at', '40,-120')).code).toBe(0);
+    const notes = (await modelOnDisk(dir)).views.landscape!.notes!;
+    expect(notes['nota-1']).toMatchObject({ text: 'Borrador: falta validar con Seguridad' });
+    expect(notes['nota-1']!.element).toBeUndefined();
+    expect(notes['nota-2']).toEqual({ x: 40, y: -120, text: 'Otra' });
+  });
+
+  it('explica lo que falta sin tocar el disco', async () => {
+    const dir = tempWorkspace(sampleModel());
+    const noText = await cli(dir, 'note', 'landscape');
+    expect(noText.code).not.toBe(0);
+    expect(noText.err).toContain('Falta el texto');
+    const notThere = await cli(dir, 'note', 'landscape', 'Hola', '--on', 'api');
+    expect(notThere.code).not.toBe(0);
+    expect(notThere.err).toContain('no está en el lienzo');
+    expect((await cli(dir, 'note', 'landscape', 'Hola', '--tone', 'rosa')).err).toContain('Tono inválido');
+    expect((await cli(dir, 'note', 'landscape', 'Hola', '--at', 'arriba')).err).toContain('--at');
+    expect((await cli(dir, 'note', 'landscape', '--id', 'nota-9', '--remove')).err).toContain('No existe la nota');
+    expect((await modelOnDisk(dir)).views.landscape!.notes).toBeUndefined();
+  });
+});
+
+describe('datos de red y pendientes por CLI', () => {
+  it('add crea una subred con VLAN, puerta de enlace y lo que falta definir', async () => {
+    const dir = tempWorkspace(demoModel());
+    const r = await cli(dir, 'add', 'node', 'VLAN de respaldo', '--node-type', 'subnet', '--parent', 'dc-central', '--addresses', '10.50.40.0/24', '--vlan', '140', '--gateway', '10.50.40.1', '--pending', 'Confirmar el rango con Redes', '--pending', 'Dueño de la red', '--env', 'prod');
+    expect(r.code).toBe(0);
+    expect((await modelOnDisk(dir)).elements['vlan-de-respaldo']).toMatchObject({
+      node: { type: 'subnet', vlan: 140, gateway: '10.50.40.1' },
+      addresses: ['10.50.40.0/24'],
+      pending: ['Confirmar el rango con Redes', 'Dueño de la red'],
+    });
+    const bad = await cli(dir, 'add', 'node', 'Otra', '--node-type', 'subnet', '--vlan', '5000');
+    expect(bad.code).not.toBe(0);
+    expect(bad.err).toContain('1 a 4094');
+    // En algo que no es un nodo, se ignoran con un aviso.
+    const ignored = await cli(dir, 'add', 'infra', 'Balanceador', '--infra-type', 'load-balancer', '--vlan', '10');
+    expect(ignored.code).toBe(0);
+    expect(ignored.err).toContain('"vlan" y "gateway"');
+  });
+
+  it('connect marca lo que falta del flujo y lint lista todos los pendientes', async () => {
+    const dir = tempWorkspace(demoModel());
+    expect((await cli(dir, 'connect', 'consola-monitoreo', 'fw-perimetral', '-l', 'Lee los registros', '-p', 'syslog', '--pending', 'Puerto por confirmar')).code).toBe(0);
+    expect((await modelOnDisk(dir)).relations['consola-monitoreo--fw-perimetral']).toMatchObject({ pending: ['Puerto por confirmar'] });
+    const lint = await cli(dir, 'lint');
+    expect(lint.code).toBe(0);
+    expect(lint.out).toContain('Pendientes de definir');
+    expect(lint.out).toContain('◷ VLAN de sucursales: VLAN ID por confirmar (vlan-sucursales)');
+    expect(lint.out).toContain('◷ Sonda de monitoreo · eth2: IP por asignar (sonda-monitoreo)');
+    expect(lint.out).toContain('◷ Consola de monitoreo → Firewall perimetral: Puerto por confirmar (consola-monitoreo--fw-perimetral)');
+    expect(lint.out).toContain('pendientes 4');
+    // Un pendiente no es un aviso: --strict no falla por eso.
+    expect(JSON.parse((await cli(dir, 'lint', '--json')).out).pending).toHaveLength(4);
+  });
+});
+
+describe('trazabilidad por CLI', () => {
+  it('add lleva la zona y connect los identificadores, también por protocolo', async () => {
+    const dir = tempWorkspace(demoModel());
+    expect((await cli(dir, 'add', 'node', 'VLAN de respaldo', '--node-type', 'subnet', '--parent', 'dc-central', '--zone', 'Restringida', '--env', 'prod')).code).toBe(0);
+    expect((await modelOnDisk(dir)).elements['vlan-de-respaldo']).toMatchObject({ zone: 'Restringida' });
+    const ignored = await cli(dir, 'add', 'infra', 'Balanceador', '--infra-type', 'load-balancer', '--zone', 'DMZ');
+    expect(ignored.code).toBe(0);
+    expect(ignored.err).toContain('"zone" solo aplica');
+
+    expect((await cli(dir, 'connect', 'consola-monitoreo', 'fw-perimetral', '-l', 'Lee los registros', '-p', 'syslog:514#FW-0160,ssh:22=denied#FW-0161#F-10', '--refs', 'F-09,FW-0159')).code).toBe(0);
+    expect((await modelOnDisk(dir)).relations['consola-monitoreo--fw-perimetral']).toMatchObject({
+      refs: ['F-09', 'FW-0159'],
+      protocols: [{ id: 'syslog', ports: [514], refs: ['FW-0160'] }, { id: 'ssh', ports: [22], policy: 'denied', refs: ['FW-0161', 'F-10'] }],
+    });
+  });
+
+  it('threat y control registran, cambian y quitan; lint lista las amenazas', async () => {
+    const dir = tempWorkspace(demoModel());
+    const open = await cli(dir, 'threat', 'cajeros', 'T-11', 'Acceso físico al cajero', '--severity', 'critical');
+    expect(open.code).toBe(0);
+    expect(open.out).toContain('Amenaza T-11 registrada en Cajeros automáticos (cajeros)');
+    expect(open.err).toContain('es crítica y no tiene ningún control');
+    expect((await cli(dir, 'validate')).out).toContain('[threat-uncontrolled]');
+
+    const pointed = await cli(dir, 'threat', 'cajeros', 'T-11', '--controls', 'C-09');
+    expect(pointed.out).toContain('Amenaza T-11 actualizada');
+    expect(pointed.err).toContain('El control "C-09" todavía no está declarado');
+    const declared = await cli(dir, 'control', 'vlan-cajeros', 'C-09', 'Segmento aislado, sin salida');
+    expect(declared.out).toContain('Control C-09 registrado en VLAN de cajeros (vlan-cajeros)');
+    // El mismo control en otro lugar toma el título que ya tiene.
+    expect((await cli(dir, 'control', 'Cajeros automáticos', 'C-09')).code).toBe(0);
+    const model = await modelOnDisk(dir);
+    expect(model.elements.cajeros).toMatchObject({ threats: [{ id: 'T-11', title: 'Acceso físico al cajero', severity: 'critical', controls: ['C-09'] }], controls: [{ id: 'C-09', title: 'Segmento aislado, sin salida' }] });
+    expect((await cli(dir, 'validate', '--strict')).code).toBe(0);
+
+    // Sobre una relación, por su ID.
+    const onRel = await cli(dir, 'threat', 'sonda-monitoreo--cajeros', 'T-12', 'Lectura del estado de los cajeros', '--severity', 'low', '--json');
+    expect(JSON.parse(onRel.out)).toMatchObject({ result: 'created', target: { type: 'relation', id: 'sonda-monitoreo--cajeros' }, threat: { id: 'T-12', severity: 'low' } });
+    expect((await cli(dir, 'threat', 'sonda-monitoreo--cajeros', 'T-12', '--severity', 'low')).out).toContain('sin cambios en');
+
+    const lint = await cli(dir, 'lint');
+    expect(lint.out).toContain('Amenazas');
+    expect(lint.out).toContain('· T-11 [crítica] Acceso físico al cajero (Cajeros automáticos) · controles C-09');
+    expect(lint.out).toContain('· T-12 [baja] Lectura del estado de los cajeros (Sonda de monitoreo → Cajeros automáticos) · sin control');
+    expect(lint.out).toContain('amenazas 4');
+
+    expect((await cli(dir, 'threat', 'cajeros', 'T-11', '--remove')).out).toContain('Amenaza T-11 quitada de');
+    expect((await cli(dir, 'control', 'cajeros', 'C-09', '--remove')).out).toContain('Control C-09 quitado de');
+    expect((await modelOnDisk(dir)).elements.cajeros).not.toHaveProperty('threats');
+    expect((await modelOnDisk(dir)).elements.cajeros).not.toHaveProperty('controls');
+
+    const missing = await cli(dir, 'threat', 'cajeros', 'T-99', '--remove');
+    expect(missing.code).not.toBe(0);
+    const bad = await cli(dir, 'threat', 'cajeros', 'T-13', 'Algo', '--severity', 'urgente');
+    expect(bad.code).not.toBe(0);
+    expect((await cli(dir, 'threat', 'cajeros', 'T-13')).err).toContain('Falta el título');
+  });
+});
+
+describe('catálogo de despliegue por CLI', () => {
+  it('add acepta el bastión y el PAM, y connect, LDAPS', async () => {
+    const dir = tempWorkspace(demoModel());
+    expect((await cli(dir, 'add', 'infra', 'PAM corporativo', '--infra-type', 'pam', '--parent', 'vlan-gestion')).code).toBe(0);
+    expect((await cli(dir, 'add', 'infra', 'Salto SSH', '--infra-type', 'bastion', '--parent', 'vlan-gestion')).code).toBe(0);
+    const model = await modelOnDisk(dir);
+    expect(model.elements['pam-corporativo']).toMatchObject({ infra: { type: 'pam' } });
+    expect(model.elements['salto-ssh']).toMatchObject({ infra: { type: 'bastion' } });
+    expect((await cli(dir, 'connect', 'salto-ssh', 'pam-corporativo', '-l', 'Valida la sesión', '-p', 'ldaps:636')).code).toBe(0);
+    expect((await modelOnDisk(dir)).relations['salto-ssh--pam-corporativo']).toMatchObject({ protocols: [{ id: 'ldaps', ports: [636] }] });
+    const bad = await cli(dir, 'add', 'infra', 'Otro', '--infra-type', 'jumpbox');
+    expect(bad.code).not.toBe(0);
+    expect(bad.err).toContain('bastion');
   });
 });

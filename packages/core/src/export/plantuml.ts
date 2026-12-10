@@ -2,7 +2,7 @@ import type { Model } from '../model/index.ts';
 import type { Element, Id, View } from '../schema/index.ts';
 import { OpError } from '../ops/index.ts';
 import { allViewEdges } from '../ops/commands.ts';
-import { aliasMap, deploymentDetails, deploymentTree, edgeLabel, frameView, isExternalDeep, protocolsText, techText, viewsToExport, type DeploymentTreeNode } from './shared.ts';
+import { aliasMap, deploymentDetails, deploymentTree, edgeLabel, frameName, frameView, isExternalDeep, protocolsText, techText, viewNotes, viewsToExport, type DeploymentTreeNode } from './shared.ts';
 import { INFRA_TYPE_LABEL, NODE_TYPE_LABEL } from '../catalog/index.ts';
 
 /**
@@ -63,6 +63,20 @@ function deploymentLines(model: Model, view: View, a: (id: Id) => string): strin
   return lines;
 }
 
+/** Las notas del lienzo: una nota suelta de PlantUML, unida con una línea al elemento del que habla. */
+function noteLines(model: Model, view: View, aliases: ReadonlyMap<Id, string>): string[] {
+  const notes = viewNotes(model, view, aliases);
+  if (!notes.length) return [];
+  const clean = (s: string) => s.replace(/"/g, "'");
+  const lines = [''];
+  for (const n of notes) {
+    const body = [n.frame ? `<b>${clean(n.frame.name)}</b>` : '', ...n.lines.map(clean)].filter(Boolean).join('\\n');
+    lines.push(`note "${body}" as ${n.alias}`);
+    if (n.link) lines.push(`${n.alias} .. ${aliases.get(n.link)!}`);
+  }
+  return lines;
+}
+
 export function viewToPlantUml(model: Model, view: View, aliases = aliasMap(model)): string {
   const a = (id: Id) => aliases.get(id)!;
   if (view.level === 'deployment') {
@@ -75,7 +89,7 @@ export function viewToPlantUml(model: Model, view: View, aliases = aliasMap(mode
       const tags = edge.implied ? ', $tags="implicita"' : '';
       lines.push(`${fn}(${a(edge.from)}, ${a(edge.to)}, ${str(edgeLabel(edge))}, ${str(protocolsText(edge.relations))}${tags})`);
     }
-    lines.push('', '@enduml');
+    lines.push(...noteLines(model, view, aliases), '', '@enduml');
     return `${lines.join('\n')}\n`;
   }
   // C4_Component incluye todo (una base de un sistema puede aparecer en un lienzo L1).
@@ -91,7 +105,7 @@ export function viewToPlantUml(model: Model, view: View, aliases = aliasMap(mode
   }
   for (const g of framed.groups) {
     const provider = g.element.kind === 'group' ? g.element.group.provider : '';
-    lines.push(`Boundary(${a(g.element.id)}, ${str(g.element.name)}, ${str(provider)}) {`);
+    lines.push(`Boundary(${a(g.element.id)}, ${str(frameName(g.element))}, ${str(provider)}) {`);
     for (const el of g.members) lines.push(`  ${elementLine(model, el, a(el.id))}`);
     lines.push('}');
   }
@@ -104,7 +118,7 @@ export function viewToPlantUml(model: Model, view: View, aliases = aliasMap(mode
     const tags = edge.implied ? ', $tags="implicita"' : '';
     lines.push(`${fn}(${a(edge.from)}, ${a(edge.to)}, ${str(edgeLabel(edge))}, ${str(protocolsText(edge.relations))}${tags})`);
   }
-  lines.push('', '@enduml');
+  lines.push(...noteLines(model, view, aliases), '', '@enduml');
   return `${lines.join('\n')}\n`;
 }
 

@@ -3,7 +3,7 @@ import { ancestorsOf, descendantsOf, sortedValues, type Model } from '../model/i
 import type { Op } from '../ops/index.ts';
 import { deploymentViewName, newInstance, relationBetween, sizeOf } from '../ops/commands.ts';
 import { FRAME_PADDING, bounds, visualParentOf, type Rect } from '../layout/index.ts';
-import type { Element, Environment, Id, NodeLayout, Relation, View } from '../schema/index.ts';
+import type { Element, Environment, Id, NodeLayout, Relation, View, ViewNote } from '../schema/index.ts';
 import { hostNodeOf, inEnvironment, isDeploymentKind, isNetworkRelation, systemsInPlay, undeployedIn } from './index.ts';
 
 /**
@@ -256,6 +256,19 @@ export function copyDeploymentOp(model: Model, viewId: Id, toEnv: Id): { op: Op;
     }
   }
 
+  // Las interfaces siguen a sus redes: a la copia si la red se copió, a la misma si se comparte. La
+  // IP y la puerta de enlace son de cada ambiente, así que no pasan.
+  for (let i = 0; i < ops.length; i++) {
+    const op = ops[i]!;
+    if (op.type !== 'element.add' || (op.element.kind !== 'node' && op.element.kind !== 'infra') || !op.element.interfaces) continue;
+    const interfaces = op.element.interfaces.flatMap((iface) => {
+      const network = mapping.get(iface.network) ?? (view.nodes[iface.network] ? undefined : model.elements[iface.network] && inEnvironment(model.elements[iface.network]!, toEnv) ? iface.network : undefined);
+      return network ? [{ name: iface.name, network }] : [];
+    });
+    const { interfaces: _interfaces, ...rest } = op.element;
+    ops[i] = { type: 'element.add', element: (interfaces.length ? { ...rest, interfaces } : rest) as Element };
+  }
+
   // Los tramos de red entre lo copiado (y hacia lo compartido).
   const relTaken = new Set(Object.keys(model.relations));
   const pairs = new Set<string>();
@@ -281,6 +294,15 @@ export function copyDeploymentOp(model: Model, viewId: Id, toEnv: Id): { op: Op;
   const newViewId = uniqueId(idFor(view.id, fromEnv, toEnv), (v) => !!model.views[v]);
   const next: View = { id: newViewId, name, level: 'deployment', environment: toEnv, nodes };
   if (view.scope) next.scope = view.scope;
+  // Las notas del lienzo también: las ancladas, a la copia de su elemento.
+  const notes = Object.fromEntries(
+    Object.entries(view.notes ?? {}).flatMap(([noteId, note]): [Id, ViewNote][] => {
+      if (!note.element) return [[noteId, note]];
+      const mapped = mapping.get(note.element);
+      return mapped ? [[noteId, { ...note, element: mapped }]] : [];
+    }),
+  );
+  if (Object.keys(notes).length) next.notes = notes;
   ops.push({ type: 'view.add', view: next });
   return { op: { type: 'batch', ops, label: `Copiar el despliegue a ${toName}` }, viewId: newViewId, copied };
 }

@@ -71,6 +71,16 @@ Un archivo con YAML inválido o que no cumple el esquema **se omite entero**. Po
 | `environment-mismatch` (aviso) | Un elemento vale en un ambiente donde su nodo no existe | Alineá `environments` del elemento con los del nodo |
 | `cross-environment-relation` (aviso) | Los extremos de una relación no comparten ningún ambiente | Conectá instancias del mismo ambiente |
 | `actor-cost` (aviso) | Un actor con costos | Quitá `finops.costs` del actor |
+| `interface-missing-network` · `interface-invalid-network` | Una interfaz apunta a una red que no existe, que no es un `node`, o que es el propio equipo o algo dentro de él | Corregí `interfaces[].network` con el ID del nodo red o subred, o quitá la interfaz |
+| `interface-address-outside` · `interface-gateway-outside` (avisos) | La IP o el gateway de una interfaz no cae en el CIDR de su red | Corregí la dirección o el CIDR de la red (`addresses`). Si el dato sale así de la fuente, informalo |
+| `interface-multiple-gateways` (aviso) | Más de una interfaz del equipo tiene `gateway` | Dejalo solo en la interfaz por la que sale; las demás ven nada más que su red |
+| `denied-transit` (aviso) | Un flujo abierto entre dos cosas que están dentro de dos redes (o nodos) cuyo tránsito está denegado, para todo o para ese protocolo o puerto | Uno de los dos está mal: si el flujo no debe existir, marcalo `policy: denied` o borralo; si la denegación es más angosta, acotala a sus protocolos. Si la fuente dice las dos cosas, informalo |
+| `network-gateway-outside` (aviso) | La puerta de enlace de una red (`node.gateway`) no cae en su CIDR (`addresses`) | Corregí la puerta de enlace o el CIDR. Si la fuente no la dice, quitá `gateway` y marcala: `pending: [ Puerta de enlace por confirmar ]` |
+| `note-anchor-missing` (aviso) | Una nota de un lienzo (`notes`) tiene `element` y ese elemento no está en `nodes` del lienzo | Ubicá el elemento en el lienzo, cambiá `element` o quitalo (la nota queda suelta: sus `x`/`y` pasan a ser del lienzo) |
+| `conditional-without-when` (aviso) | Un flujo `policy: conditional` que no dice cuándo vale | Agregá `when: <condición>` (`connect ... --policy conditional --when "..."`), o cambiá la política |
+| `threat-control-missing` (aviso) | Una amenaza nombra en `controls` un control que no está declarado en ningún elemento ni relación | Declaralo donde se aplica (`control <dónde> <id> "<título>"`) o corregí el ID. Si la fuente no lo define, quitalo de la amenaza y decilo |
+| `threat-uncontrolled` (aviso) | Una amenaza `high` o `critical` sin ningún control | Si la fuente dice qué la mitiga, registralo (`threat <dónde> <id> --controls <ids>`); si no, es un hallazgo: informalo, no inventes un control |
+| `interface-duplicate-name` · `interface-environment-mismatch` (avisos) | Dos interfaces con el mismo nombre, o una interfaz en una red que no existe en los ambientes del equipo | Renombrá la interfaz, o alineá `environments` del equipo y de la red |
 
 ## Lo que solo aparece con `--info` o en `lint`
 

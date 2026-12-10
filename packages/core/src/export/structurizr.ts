@@ -1,6 +1,6 @@
 import { ancestorsOf, childrenOf, sortedValues, type Model } from '../model/index.ts';
 import type { Element, Id, View } from '../schema/index.ts';
-import { aliasMap, isExternalDeep, protocolsText, techText, viewsToExport } from './shared.ts';
+import { aliasMap, isExternalDeep, protocolsText, techText, viewsToExport, withPolicy, withRefs } from './shared.ts';
 
 /**
  * Exporta el workspace completo a Structurizr DSL: modelo jerárquico (person → softwareSystem →
@@ -111,7 +111,7 @@ export function toStructurizr(model: Model, viewId?: Id): string {
   if (relations.length) out.push('');
   for (const rel of relations) {
     const tags = [rel.direction === 'bidirectional' ? 'Bidireccional' : '', rel.status === 'planned' ? 'Planificado' : '', ...(rel.tags ?? [])].filter(Boolean);
-    const args = [q(rel.label ?? rel.description), q(protocolsText([rel]))];
+    const args = [q(withPolicy(withRefs(rel.label ?? rel.description ?? '', [rel]), [rel])), q(protocolsText([rel]))];
     if (tags.length) args.push(q(tags.join(',')));
     out.push(`    ${a(rel.from)} -> ${a(rel.to)} ${args.join(' ')}`);
   }
@@ -227,7 +227,7 @@ function deploymentBlocks(model: Model, a: (id: Id) => string, emitted: Readonly
       if (!ends.some((e) => e && (e.kind === 'node' || e.kind === 'infra' || e.kind === 'instance'))) return false;
       return [r.from, r.to].every((id) => placed.has(id));
     });
-    for (const r of rels) block.push(`      ${alias(r.from)} -> ${alias(r.to)} ${q(r.label ?? r.description)} ${q(protocolsText([r]))}`);
+    for (const r of rels) block.push(`      ${alias(r.from)} -> ${alias(r.to)} ${q(withPolicy(withRefs(r.label ?? r.description ?? '', [r]), [r]))} ${q(protocolsText([r]))}`);
     lines.push('', `    deploymentEnvironment ${q(env.name)} {`, ...block, '    }');
   }
   return { lines, environments };

@@ -130,6 +130,7 @@ export function demoModel(id = 'banca-digital'): Model {
     },
     ...finops(),
     ...deployment(),
+    ...datacenterNetwork(),
     ...flowsAndComments(),
   ];
   return applyOps(emptyModel(id, 'Banca digital (demo)'), ops).model;
@@ -185,6 +186,8 @@ function deployment(): Op[] {
     el({ id: 'dc-central', kind: 'node', name: 'Datacenter central', node: { type: 'datacenter', provider: 'onprem', region: 'Buenos Aires' } }),
     el({ id: 'cdn-prod', kind: 'infra', name: 'CDN', parent: 'aws-prod', infra: { type: 'cdn' }, technology: ['cloudfront'], addresses: ['banca.example.com'], environments: prod }),
     el({ id: 'alb-prod', kind: 'infra', name: 'Balanceador público', parent: 'subnet-publica-prod', infra: { type: 'load-balancer' }, technology: ['aws-alb'], addresses: ['api.banca.example.com:443'], environments: prod }),
+    el({ id: 'plataforma', kind: 'actor', name: 'Equipo de plataforma', role: 'SRE' }),
+    el({ id: 'bastion-prod', kind: 'infra', name: 'Bastión de acceso', parent: 'subnet-publica-prod', infra: { type: 'bastion' }, addresses: ['10.20.0.20'], environments: prod }),
     named(instance('app-movil', 'celular'), 'App móvil'),
     named(instance('web-app', 'aws-prod'), 'Web App'),
     named(instance('api-gateway', 'eks-prod', 3), 'API Gateway'),
@@ -200,6 +203,9 @@ function deployment(): Op[] {
     rel({ id: 'cdn-prod--web-app-prod', from: 'cdn-prod', to: 'web-app-prod', label: 'Sirve la SPA', protocols: ['https'] }),
     rel({ id: 'cdn-prod--alb-prod', from: 'cdn-prod', to: 'alb-prod', label: 'Origen de la API', protocols: ['https'], ports: [443] }),
     rel({ id: 'alb-prod--api-gateway-prod', from: 'alb-prod', to: 'api-gateway-prod', label: 'Balancea', protocols: ['https'], ports: [8443] }),
+    // La administración entra por el bastión, nunca directo a los nodos.
+    rel({ id: 'plataforma--bastion-prod', from: 'plataforma', to: 'bastion-prod', label: 'Abre una sesión', protocols: [{ id: 'ssh', ports: [22] }] }),
+    rel({ id: 'bastion-prod--eks-prod', from: 'bastion-prod', to: 'eks-prod', label: 'Administra', protocols: [{ id: 'ssh', ports: [22] }] }),
 
     {
       type: 'view.add',
@@ -212,25 +218,117 @@ function deployment(): Op[] {
         description: 'Dónde corre cada parte de Home Banking en producción.',
         nodes: {
           cliente: { x: -560, y: 120 },
+          plataforma: { x: 140, y: -190 },
           celular: { x: -600, y: 300, w: 300, h: 180 },
           'app-movil-prod': { x: -560, y: 380 },
-          'aws-prod': { x: -200, y: 0, w: 1560, h: 740 },
+          'aws-prod': { x: -200, y: 0, w: 1600, h: 830 },
           'cdn-prod': { x: -160, y: 240 },
           'web-app-prod': { x: -160, y: 440 },
-          'vpc-prod': { x: 120, y: 80, w: 1200, h: 620 },
-          'subnet-publica-prod': { x: 160, y: 170, w: 300, h: 490 },
-          'alb-prod': { x: 200, y: 370 },
-          'subnet-privada-prod': { x: 500, y: 170, w: 780, h: 490 },
-          'eks-prod': { x: 540, y: 250, w: 300, h: 370 },
-          'api-gateway-prod': { x: 580, y: 330 },
-          'cuentas-api-prod': { x: 580, y: 416 },
-          'pagos-api-prod': { x: 580, y: 502 },
-          'banking-db-prod': { x: 1000, y: 330 },
-          'cache-prod': { x: 1000, y: 416 },
-          'eventos-prod': { x: 1000, y: 502 },
-          'dc-central': { x: 1480, y: 220, w: 300, h: 200 },
-          'core-bancario-prod': { x: 1520, y: 300 },
-          'pasarela-pagos': { x: 1520, y: 520 },
+          'vpc-prod': { x: 120, y: 80, w: 1240, h: 710 },
+          'subnet-publica-prod': { x: 160, y: 170, w: 300, h: 580 },
+          'bastion-prod': { x: 200, y: 330 },
+          'alb-prod': { x: 200, y: 462 },
+          'subnet-privada-prod': { x: 500, y: 170, w: 820, h: 580 },
+          // El gateway va entre los dos servicios y cada dato a la altura de quien lo usa: entre
+          // una tarjeta y la de abajo entra la etiqueta de la flecha que las une, y las flechas
+          // al core pasan entre las tarjetas de datos, no por detrás.
+          'eks-prod': { x: 540, y: 250, w: 300, h: 460 },
+          'cuentas-api-prod': { x: 580, y: 330 },
+          'api-gateway-prod': { x: 580, y: 462 },
+          'pagos-api-prod': { x: 580, y: 594 },
+          'banking-db-prod': { x: 1060, y: 330 },
+          'cache-prod': { x: 1060, y: 462 },
+          'eventos-prod': { x: 1060, y: 594 },
+          'dc-central': { x: 1520, y: 372, w: 300, h: 250 },
+          'core-bancario-prod': { x: 1560, y: 462 },
+          'pasarela-pagos': { x: 1560, y: 722 },
+        },
+      },
+    },
+  ];
+}
+
+/**
+ * Red del datacenter: una sonda de monitoreo con una interfaz en cada VLAN. Solo la de gestión
+ * tiene puerta de enlace (sale por el firewall perimetral); por las otras dos ve su red y nada más.
+ */
+function datacenterNetwork(): Op[] {
+  const el = (element: Extract<Op, { type: 'element.add' }>['element']): Op => ({ type: 'element.add', element });
+  const rel = (relation: Extract<Op, { type: 'relation.add' }>['relation']): Op => ({ type: 'relation.add', relation });
+  const vlan = (id: string, name: string, cidr: string, net: { vlan?: number; gateway?: string; zone?: string; pending?: string[] }): Op =>
+    el({
+      id, kind: 'node', name, parent: 'dc-central',
+      node: { type: 'subnet', provider: 'onprem', ...(net.vlan ? { vlan: net.vlan } : {}), ...(net.gateway ? { gateway: net.gateway } : {}) },
+      ...(net.zone ? { zone: net.zone } : {}),
+      addresses: [cidr],
+      ...(net.pending ? { pending: net.pending } : {}),
+    });
+  return [
+    vlan('vlan-gestion', 'VLAN de gestión', '10.50.10.0/24', { vlan: 110, gateway: '10.50.10.1', zone: 'Gestión' }),
+    vlan('vlan-cajeros', 'VLAN de cajeros', '10.50.20.0/24', { vlan: 120, gateway: '10.50.20.1', zone: 'Restringida' }),
+    // Lo que todavía no está definido se marca, no se inventa.
+    vlan('vlan-sucursales', 'VLAN de sucursales', '10.50.30.0/24', { gateway: '10.50.30.1', zone: 'Restringida', pending: ['VLAN ID por confirmar'] }),
+    el({
+      id: 'sonda-monitoreo', kind: 'node', name: 'Sonda de monitoreo', parent: 'dc-central',
+      description: 'Appliance virtual que mide la red de cajeros y de sucursales.',
+      node: { type: 'vm', provider: 'onprem', size: '4 vCPU · 8 GB' },
+      interfaces: [
+        { name: 'eth0', network: 'vlan-gestion', address: '10.50.10.5', gateway: '10.50.10.1' },
+        { name: 'eth1', network: 'vlan-cajeros', address: '10.50.20.5' },
+        { name: 'eth2', network: 'vlan-sucursales', pending: ['IP por asignar'] },
+      ],
+      // Trazabilidad con el modelado de amenazas: la amenaza cae en la sonda y la mitigan dos
+      // controles, uno acá y otro en el firewall.
+      threats: [{ id: 'T-07', title: 'Movimiento lateral entre redes a través de la sonda', severity: 'high', controls: ['C-02', 'C-05'] }],
+      controls: [{ id: 'C-02', title: 'Sin ruteo entre interfaces: forwarding, bridge y NAT deshabilitados' }],
+    }),
+    el({
+      id: 'fw-perimetral', kind: 'infra', name: 'Firewall perimetral', parent: 'vlan-gestion', infra: { type: 'firewall' }, addresses: ['10.50.10.1'],
+      controls: [{ id: 'C-05', title: 'Única entrada de administración, solo con un cambio aprobado' }],
+    }),
+    el({ id: 'consola-monitoreo', kind: 'infra', name: 'Consola de monitoreo', parent: 'vlan-gestion', infra: { type: 'other' }, addresses: ['10.50.10.20'] }),
+    el({ id: 'cajeros', kind: 'node', name: 'Cajeros automáticos', parent: 'vlan-cajeros', node: { type: 'device', instances: 40 } }),
+    el({ id: 'enlace-sucursales', kind: 'infra', name: 'Enlace con sucursales', parent: 'vlan-sucursales', infra: { type: 'link' }, addresses: ['10.50.30.20'] }),
+    // Quien administra la red: un actor propio de este lienzo.
+    el({ id: 'equipo-redes', kind: 'actor', name: 'Equipo de redes', role: 'Redes y seguridad' }),
+
+    // Los identificadores del flujo y de la regla de firewall que lo abre van delante de la etiqueta.
+    rel({
+      id: 'equipo-redes--fw-perimetral', from: 'equipo-redes', to: 'fw-perimetral', refs: ['F-01'], label: 'Administra la sonda',
+      protocols: [{ id: 'https', ports: [8443], refs: ['FW-0142'] }], policy: 'conditional', when: 'Solo con un cambio aprobado',
+      threats: [{ id: 'T-02', title: 'Administración sin un cambio aprobado', severity: 'medium', controls: ['C-05'] }],
+    }),
+    rel({ id: 'fw-perimetral--sonda-monitoreo', from: 'fw-perimetral', to: 'sonda-monitoreo', label: 'Deja pasar', protocols: [{ id: 'https', ports: [8443] }] }),
+    rel({ id: 'sonda-monitoreo--consola-monitoreo', from: 'sonda-monitoreo', to: 'consola-monitoreo', label: 'Envía métricas', protocols: [{ id: 'https', ports: [443] }, { id: 'syslog', ports: [514], policy: 'disabled' }] }),
+    rel({ id: 'sonda-monitoreo--cajeros', from: 'sonda-monitoreo', to: 'cajeros', refs: ['F-03'], label: 'Consulta el estado', protocols: [{ id: 'snmp', ports: [161], refs: ['FW-0150'] }, { id: 'ssh', ports: [22], policy: 'denied' }] }),
+    rel({ id: 'sonda-monitoreo--enlace-sucursales', from: 'sonda-monitoreo', to: 'enlace-sucursales', label: 'Mide el enlace', protocols: ['icmp'], policy: 'optional', pending: ['Confirmar si se mide por ICMP'] }),
+    // Una denegación obligatoria: la sonda está en las dos redes, pero no rutea entre ellas.
+    rel({ id: 'vlan-cajeros--vlan-sucursales', from: 'vlan-cajeros', to: 'vlan-sucursales', label: 'Sin tránsito', direction: 'bidirectional', policy: 'denied' }),
+
+    {
+      type: 'view.add',
+      view: {
+        id: 'datacenter-red-prod',
+        name: 'Datacenter · Red de monitoreo',
+        level: 'deployment',
+        environment: 'prod',
+        description: 'Las redes del datacenter y la sonda que las mide, con una interfaz en cada una.',
+        nodes: {
+          'equipo-redes': { x: -360, y: 150 },
+          'dc-central': { x: 0, y: 0, w: 1320, h: 850 },
+          'vlan-gestion': { x: 40, y: 80, w: 1240, h: 190 },
+          'fw-perimetral': { x: 80, y: 150 },
+          'consola-monitoreo': { x: 1020, y: 150 },
+          'sonda-monitoreo': { x: 340, y: 340, w: 940, h: 160 },
+          'vlan-cajeros': { x: 40, y: 560, w: 490, h: 250 },
+          cajeros: { x: 80, y: 640, w: 240, h: 140 },
+          'vlan-sucursales': { x: 710, y: 560, w: 570, h: 250 },
+          'enlace-sucursales': { x: 1040, y: 676 },
+        },
+        // Lo que el diagrama tiene que decir y no es un elemento ni una relación.
+        notes: {
+          'sin-ruteo': { element: 'sonda-monitoreo', x: 472, y: 88, w: 232, tone: 'danger', text: '**Sin ruteo entre redes.** La sonda no hace forwarding, bridge ni NAT.' },
+          'unica-entrada': { element: 'fw-perimetral', x: 0, y: 156, w: 250, tone: 'accent', text: 'Única entrada de administración: no hay otro camino a la VLAN de gestión.' },
         },
       },
     },

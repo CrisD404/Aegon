@@ -76,12 +76,15 @@ export function goToMode(mode: Mode) {
   const deployments = sortedValues(model.views).filter((v) => v.level === 'deployment');
   const order = (model.workspace.environments ?? []).map((e) => e.id);
   const rank = (v: View) => (v.environment ? order.indexOf(v.environment) : -1);
+  // Sin un sistema en foco: el ambiente más avanzado y, a igual ambiente, el despliegue de un
+  // sistema antes que un lienzo de red o de infraestructura que no es de ninguno.
+  const byDefault = (a: View, b: View) => rank(b) - rank(a) || Number(!!b.scope) - Number(!!a.scope);
   const ofSystem = deployments.filter((v) => system && v.scope === system).sort((a, b) => rank(b) - rank(a));
   const remembered = last.deploy ? model.views[last.deploy] : undefined;
   const target =
     (remembered && (!system || remembered.scope === system) ? remembered : undefined) ??
     ofSystem[0] ??
-    (system ? undefined : (remembered ?? deployments.sort((a, b) => rank(b) - rank(a))[0]));
+    (system ? undefined : (remembered ?? deployments.sort(byDefault)[0]));
   if (target) ui.openView(target.id, { transition: 'fade' });
   else void openNewDeploymentView(system);
 }
