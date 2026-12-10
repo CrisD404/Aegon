@@ -54,6 +54,7 @@ Agrega un elemento y responde con su ID. `kind`: `actor`, `system`, `container`,
 | `--interface <n:red[:ip[:gw]]>` | Interfaz de red de un `node` o `infra` en otra red (repetible): `eth0:vlan-gestion:10.50.10.5:10.50.10.1` |
 | `--vlan <n>` · `--gateway <ip>` | Una red o subred (`node`): ID de la VLAN (1 a 4094) y puerta de enlace por defecto. El CIDR va en `--addresses` |
 | `--pending <texto>` | Un dato que todavía falta definir ("VLAN ID por confirmar"); repetible. Se ve en el lienzo y lo lista `lint` |
+| `--zone <texto>` | Zona de confianza de un `node` o un `group` ("Restringida", "DMZ"). Se ve en el título del marco |
 | `--env <a,b>` | Ambientes donde existe |
 | `--external` | Fuera de la organización (`scope: external`) |
 | `--status <estado>` · `--risk <riesgo>` | `planned` (nuevo), `live`, `changing` (se modifica), `deprecated` (se da de baja), `retired` · `low`, `medium`, `high`, `critical` |
@@ -68,6 +69,7 @@ Crea la relación `desde → hasta` (ID `<desde>--<hasta>`).
 
 - `-l, --label <texto>`, `-d, --description <texto>`, `-p, --protocols <a,b>` (cada uno puede llevar sus puertos: `dns:53,ldap:389/636`), `--ports <8080>` (puertos sin protocolo), `--bidirectional`, `--back-label <texto>` y `--back-protocols <a,b>` (lo que va en el otro sentido, de `hasta` hacia `desde`; con cualquiera de los dos queda bidireccional), `--status <estado>`.
 - `--pending <texto>` (repetible): un dato del flujo que todavía falta definir ("Puerto por confirmar").
+- `--refs <a,b>`: los IDs con los que el flujo se conoce fuera del diagrama (el del modelado de amenazas, la regla del firewall): `--refs F-03,FW-0142`. El de un solo protocolo va en el protocolo, con `#`: `-p https:443#FW-0142,syslog:514=disabled#FW-0150`. Se ven como chips en la flecha.
 - `--policy <optional|disabled|conditional|denied>` y `--when <texto>`: la política del flujo y su condición o motivo (sin `--policy`, permitido). Un protocolo puede llevar la suya con `=`: `-p snmp:161,ssh:22=denied,syslog:514=disabled`.
 - Si ya existe en sentido contrario, la vuelve bidireccional y lo indicado (`-l`, `-p`) queda como su vuelta, sin tocar la ida. Si ya existe en ese sentido, la completa con lo indicado.
 - Sin `-p`, sugiere protocolos según el destino.
@@ -82,6 +84,19 @@ Pone una nota en un lienzo: un recuadro de texto siempre a la vista, que tambié
 - `--tone <neutral|accent|ok|warn|danger|violet>` y `--width <px>` (220 por defecto).
 - `--id <nota>` cambia esa nota (lo que no se indica queda como estaba; el texto es opcional) y `--id <nota> --remove` la quita.
 - Falla con `[missing-node]` si el elemento de `--on` no está en el lienzo y con `[invalid-note]` si falta el texto o el tono no existe.
+
+### `threat <dónde> <id> [título]`
+
+Registra una amenaza del modelado de amenazas en un elemento o una relación. `<dónde>` es el ID o el nombre del elemento, o el ID de la relación (`<desde>--<hasta>`).
+
+- `--severity <low|medium|high|critical>` y `--controls <a,b>`: los IDs de los controles que la mitigan.
+- Si la amenaza ya está ahí, cambia solo lo indicado (el título es opcional). `--remove` la quita.
+- Avisa si nombra un control que todavía no está declarado en el modelo, y si es alta o crítica y no tiene ninguno.
+- Falla con `[not-found]` si `<dónde>` no existe (o, con `--remove`, si no tiene esa amenaza) y con `[invalid-field]` si a una amenaza nueva le falta el título o la severidad no existe.
+
+### `control <dónde> <id> [título]`
+
+Registra un control en el elemento o la relación donde se aplica; las amenazas lo nombran por su ID, estén donde estén. Si ese ID ya está declarado en otro lugar, el título es opcional (toma el que tiene). `--remove` lo quita, y avisa si alguna amenaza lo sigue nombrando.
 
 ### `layout <lienzo>`
 
@@ -101,7 +116,7 @@ Formato de cada YAML, referencias y reglas C4. Una línea por diagnóstico: `✗
 
 ### `lint`
 
-Lo mismo que `validate` más el análisis: violaciones de estilo C4, huérfanos (elementos sin relaciones), ciclos de dependencias, relaciones sin protocolo (con sugerencias), hotspots de riesgo y los datos pendientes de definir (`pending`), que no cuentan como avisos.
+Lo mismo que `validate` más el análisis: violaciones de estilo C4, huérfanos (elementos sin relaciones), ciclos de dependencias, relaciones sin protocolo (con sugerencias), hotspots de riesgo, los datos pendientes de definir (`pending`) y las amenazas con sus controles (`threats`). Los pendientes y las amenazas se listan aparte y no cuentan como avisos.
 
 - Sale con `1` solo si hay errores. `--strict` hace fallar también por avisos, huérfanos y ciclos.
 - `--hotspots <n>`: cuántos hotspots mostrar (10 por defecto).

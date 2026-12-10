@@ -21,4 +21,5 @@ export * from './deployment/index.ts';
 export * from './deployment/plan.ts';
 export * from './deployment/convert.ts';
 export * from './deployment/network.ts';
+export * from './security/index.ts';
 export * from './sim/index.ts';

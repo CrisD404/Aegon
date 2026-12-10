@@ -5,7 +5,7 @@ import { TechIcon } from '@aegon/icons';
 import { drillInto, toggleExpand } from '../../lib/actions.ts';
 import { openCaption, type OpenFlowNode } from '../derive.ts';
 import { CostBadge, LoadBadge, StatusMark, elementIcon } from './ElementNode.tsx';
-import { PendingMark } from '../../ui/Pending.tsx';
+import { CornerMarks } from '../../ui/Security.tsx';
 
 const HANDLES = [
   { id: 't', position: Position.Top },
@@ -33,7 +33,7 @@ function OpenNodeImpl({ data }: NodeProps<OpenFlowNode>) {
       data-testid={`open-${el.id}`}
     >
       <StatusMark status={data.status} show={data.statusMark} />
-      <PendingMark items={el.pending} id={el.id} className="c4-pending--corner" />
+      <CornerMarks el={el} />
       <div className="c4-open__edge" />
       <div className="c4-open__head">
         <button

@@ -2,7 +2,7 @@ import type { Model } from '../model/index.ts';
 import type { Element, Id, View } from '../schema/index.ts';
 import { OpError } from '../ops/index.ts';
 import { KIND_LABEL, allViewEdges } from '../ops/commands.ts';
-import { aliasMap, deploymentDetails, deploymentTree, edgeLabel, edgePolicy, frameView, isExternalDeep, protocolsText, techText, viewNotes, viewsToExport, type DeploymentTreeNode } from './shared.ts';
+import { aliasMap, deploymentDetails, deploymentTree, edgeLabel, edgePolicy, frameName, frameView, isExternalDeep, protocolsText, techText, viewNotes, viewsToExport, type DeploymentTreeNode } from './shared.ts';
 import { NODE_TYPE_LABEL, INFRA_TYPE_LABEL } from '../catalog/index.ts';
 
 /**
@@ -72,7 +72,7 @@ export function viewToMermaid(model: Model, view: View, aliases = aliasMap(model
     lines.push('  end');
   }
   for (const g of framed.groups) {
-    lines.push(`  subgraph ${a(g.element.id)}["${text(g.element.name)}"]`);
+    lines.push(`  subgraph ${a(g.element.id)}["${text(frameName(g.element))}"]`);
     for (const el of g.members) node(el, '    ');
     lines.push('  end');
   }

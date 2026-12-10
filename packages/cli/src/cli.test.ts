@@ -634,3 +634,62 @@ describe('datos de red y pendientes por CLI', () => {
     expect(JSON.parse((await cli(dir, 'lint', '--json')).out).pending).toHaveLength(4);
   });
 });
+
+describe('trazabilidad por CLI', () => {
+  it('add lleva la zona y connect los identificadores, también por protocolo', async () => {
+    const dir = tempWorkspace(demoModel());
+    expect((await cli(dir, 'add', 'node', 'VLAN de respaldo', '--node-type', 'subnet', '--parent', 'dc-central', '--zone', 'Restringida', '--env', 'prod')).code).toBe(0);
+    expect((await modelOnDisk(dir)).elements['vlan-de-respaldo']).toMatchObject({ zone: 'Restringida' });
+    const ignored = await cli(dir, 'add', 'infra', 'Balanceador', '--infra-type', 'load-balancer', '--zone', 'DMZ');
+    expect(ignored.code).toBe(0);
+    expect(ignored.err).toContain('"zone" solo aplica');
+
+    expect((await cli(dir, 'connect', 'consola-monitoreo', 'fw-perimetral', '-l', 'Lee los registros', '-p', 'syslog:514#FW-0160,ssh:22=denied#FW-0161#F-10', '--refs', 'F-09,FW-0159')).code).toBe(0);
+    expect((await modelOnDisk(dir)).relations['consola-monitoreo--fw-perimetral']).toMatchObject({
+      refs: ['F-09', 'FW-0159'],
+      protocols: [{ id: 'syslog', ports: [514], refs: ['FW-0160'] }, { id: 'ssh', ports: [22], policy: 'denied', refs: ['FW-0161', 'F-10'] }],
+    });
+  });
+
+  it('threat y control registran, cambian y quitan; lint lista las amenazas', async () => {
+    const dir = tempWorkspace(demoModel());
+    const open = await cli(dir, 'threat', 'cajeros', 'T-11', 'Acceso físico al cajero', '--severity', 'critical');
+    expect(open.code).toBe(0);
+    expect(open.out).toContain('Amenaza T-11 registrada en Cajeros automáticos (cajeros)');
+    expect(open.err).toContain('es crítica y no tiene ningún control');
+    expect((await cli(dir, 'validate')).out).toContain('[threat-uncontrolled]');
+
+    const pointed = await cli(dir, 'threat', 'cajeros', 'T-11', '--controls', 'C-09');
+    expect(pointed.out).toContain('Amenaza T-11 actualizada');
+    expect(pointed.err).toContain('El control "C-09" todavía no está declarado');
+    const declared = await cli(dir, 'control', 'vlan-cajeros', 'C-09', 'Segmento aislado, sin salida');
+    expect(declared.out).toContain('Control C-09 registrado en VLAN de cajeros (vlan-cajeros)');
+    // El mismo control en otro lugar toma el título que ya tiene.
+    expect((await cli(dir, 'control', 'Cajeros automáticos', 'C-09')).code).toBe(0);
+    const model = await modelOnDisk(dir);
+    expect(model.elements.cajeros).toMatchObject({ threats: [{ id: 'T-11', title: 'Acceso físico al cajero', severity: 'critical', controls: ['C-09'] }], controls: [{ id: 'C-09', title: 'Segmento aislado, sin salida' }] });
+    expect((await cli(dir, 'validate', '--strict')).code).toBe(0);
+
+    // Sobre una relación, por su ID.
+    const onRel = await cli(dir, 'threat', 'sonda-monitoreo--cajeros', 'T-12', 'Lectura del estado de los cajeros', '--severity', 'low', '--json');
+    expect(JSON.parse(onRel.out)).toMatchObject({ result: 'created', target: { type: 'relation', id: 'sonda-monitoreo--cajeros' }, threat: { id: 'T-12', severity: 'low' } });
+    expect((await cli(dir, 'threat', 'sonda-monitoreo--cajeros', 'T-12', '--severity', 'low')).out).toContain('sin cambios en');
+
+    const lint = await cli(dir, 'lint');
+    expect(lint.out).toContain('Amenazas');
+    expect(lint.out).toContain('· T-11 [crítica] Acceso físico al cajero (Cajeros automáticos) · controles C-09');
+    expect(lint.out).toContain('· T-12 [baja] Lectura del estado de los cajeros (Sonda de monitoreo → Cajeros automáticos) · sin control');
+    expect(lint.out).toContain('amenazas 4');
+
+    expect((await cli(dir, 'threat', 'cajeros', 'T-11', '--remove')).out).toContain('Amenaza T-11 quitada de');
+    expect((await cli(dir, 'control', 'cajeros', 'C-09', '--remove')).out).toContain('Control C-09 quitado de');
+    expect((await modelOnDisk(dir)).elements.cajeros).not.toHaveProperty('threats');
+    expect((await modelOnDisk(dir)).elements.cajeros).not.toHaveProperty('controls');
+
+    const missing = await cli(dir, 'threat', 'cajeros', 'T-99', '--remove');
+    expect(missing.code).not.toBe(0);
+    const bad = await cli(dir, 'threat', 'cajeros', 'T-13', 'Algo', '--severity', 'urgente');
+    expect(bad.code).not.toBe(0);
+    expect((await cli(dir, 'threat', 'cajeros', 'T-13')).err).toContain('Falta el título');
+  });
+});

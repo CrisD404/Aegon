@@ -49,6 +49,7 @@ import {
   relationBack,
   relationBackWith,
   relationChannels,
+  relationRefs,
   relationStatusOf,
   relationTechnology,
   statusOf,
@@ -61,6 +62,8 @@ import { convertToInstances, convertToNodes, deleteElement, detailInDeployment, 
 import { STATUS_MENU, StatusDot, StatusPicker } from '../ui/StatusPicker.tsx';
 import { PolicyPicker } from '../ui/PolicyPicker.tsx';
 import { PendingField } from '../ui/Pending.tsx';
+import { RefsDraft, SecurityFields, ZoneField, securitySummary } from '../ui/Security.tsx';
+import { zonesOf } from '../lib/security.ts';
 import { IMPLIED_PREFIX, PROJECTED_PREFIX } from '../canvas/derive.ts';
 import { DeploymentFields, NetworkFields, NodeDetailFields, networkSummary, nodeDetailsSummary } from './DeploymentFields.tsx';
 import { viewBadge } from '../lib/view-badge.ts';
@@ -274,6 +277,46 @@ function ProtocolsField({
         placeholder={channels.length ? 'Agregar otro…' : 'https, grpc, jdbc, kafka…'}
       />
     </div>
+  );
+}
+
+/**
+ * Identificadores que son de un solo protocolo (la regla de firewall que lo abre): un renglón por
+ * protocolo, de la ida y de la vuelta. Solo aparece si la relación tiene protocolos.
+ */
+function ProtocolRefs({ rel, update }: { rel: Relation; update: (patch: Record<string, unknown>) => void }) {
+  const back = relationBack(rel);
+  const ways = [
+    { key: 'ida', channels: relationChannels(rel), write: (next: RelationChannel[]) => update(channelFields(next)) },
+    ...(back ? [{ key: 'vuelta', channels: relationChannels(back), write: (next: RelationChannel[]) => update({ back: relationBackWith(rel.back, channelFields(next)) }) }] : []),
+  ];
+  if (!ways.some((w) => w.channels.some((c) => c.id))) return null;
+  return (
+    <Field label="Por protocolo" hint="Los que son solo de uno">
+      <div className="flex flex-col gap-1" data-testid="protocol-refs">
+        {ways.flatMap((way) =>
+          way.channels.map((c, i) => {
+            if (!c.id) return null;
+            const name = [way.key === 'vuelta' ? '←' : '', findProtocol(c.id)?.name ?? c.id, c.ports.map((p) => `:${p}`).join(', ')].filter(Boolean).join(' ');
+            return (
+              <div key={`${way.key}-${c.id}`} className="flex items-center gap-1.5">
+                <span className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-fg-muted" title={name}>
+                  {name}
+                </span>
+                <RefsDraft
+                  refs={c.refs ?? []}
+                  onChange={(refs) => way.write(way.channels.map((x, j) => (j === i ? { ...x, refs } : x)))}
+                  placeholder="FW-0142"
+                  aria-label={`Identificadores de ${name}`}
+                  className="w-[120px] shrink-0 font-mono text-[11.5px]"
+                  data-testid={`protocol-refs-${way.key}-${c.id}`}
+                />
+              </div>
+            );
+          }),
+        )}
+      </div>
+    </Field>
   );
 }
 
@@ -533,6 +576,11 @@ function ElementInspector({ el }: { el: Element }) {
               placeholder="pci, core, legacy…"
             />
           </Field>
+        </Section>
+
+        <Section title="Seguridad" summary={securitySummary(el)}>
+          {el.kind === 'node' || el.kind === 'group' ? <ZoneField value={el.zone} zones={zonesOf(model)} onChange={(zone) => update({ zone }, 'zone')} /> : null}
+          <SecurityFields entity={el} model={model} update={(patch, field) => update(patch as ElementPatch, field)} />
         </Section>
 
         {el.kind === 'system' || el.kind === 'container' || el.kind === 'store' || el.kind === 'bus' ? (
@@ -1039,6 +1087,18 @@ function RelationInspector({ rel }: { rel: Relation }) {
         </p>
       ) : null}
       <div className="flex flex-col border-b border-line">
+        <Section title="Trazabilidad" summary={securitySummary({ ...rel, refs: relationRefs(rel) })}>
+          <Field label="Identificadores" hint="Flujo, regla de firewall, ticket">
+            <TagInput
+              values={rel.refs ?? []}
+              onChange={(v) => update({ refs: v.length ? v : null }, `refs-${v.length}`)}
+              placeholder={rel.refs?.length ? 'Otro…' : 'F-03, FW-0142…'}
+              renderChip={(v) => <span className="font-mono text-[11px]">{v}</span>}
+            />
+          </Field>
+          <ProtocolRefs rel={rel} update={(patch) => dispatch({ type: 'relation.update', id: rel.id, patch }, { label: 'Identificadores de un protocolo' })} />
+          <SecurityFields entity={rel} model={model} update={update} />
+        </Section>
         <Section
           title="Detalles"
           id="detalles-relacion"

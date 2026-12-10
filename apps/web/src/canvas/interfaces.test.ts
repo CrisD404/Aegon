@@ -156,3 +156,31 @@ describe('datos de red y pendientes en el lienzo', () => {
     expect(legendFor(model, model.views.landscape!).pending).toBe(false);
   });
 });
+
+describe('trazabilidad en el lienzo', () => {
+  const model = demoModel();
+  const view = model.views[VIEW]!;
+
+  it('la zona y el escudo ensanchan el título del marco, sin cambiar su alto', () => {
+    const frame = rectsOf(model, view).get('vlan-cajeros')!;
+    const el = model.elements['vlan-cajeros']!;
+    const { zone: _zone, ...plain } = el as typeof el & { zone?: string };
+    expect(frameTitleRect(el, frame).w).toBeGreaterThan(frameTitleRect(plain as never, frame).w + 40);
+    const probe = model.elements['sonda-monitoreo']!;
+    const { threats: _threats, controls: _controls, ...bare } = probe;
+    const probeFrame = rectsOf(model, view).get('sonda-monitoreo')!;
+    expect(frameTitleRect(probe, probeFrame).h).toBe(frameTitleRect(bare as never, probeFrame).h);
+  });
+
+  it('la leyenda explica lo que el lienzo muestra: identificadores, zonas y escudos', () => {
+    expect(legendFor(model, view).security).toEqual({ shields: ['threats', 'controls'], refs: true, zones: true });
+    expect(legendFor(model, model.views.landscape!).security).toEqual({ shields: [], refs: false, zones: false });
+    const open = run(model, { type: 'element.update', id: 'cajeros', patch: { threats: [{ id: 'T-20', title: 'Acceso físico', severity: 'critical' }] } });
+    expect(legendFor(open, open.views[VIEW]!).security.shields).toEqual(['threats', 'open', 'controls']);
+  });
+
+  it('los cables siguen derechos con los títulos más anchos', () => {
+    const ports = layoutPorts(model, view, rectsOf(model, view));
+    for (const p of ports.filter((q) => q.cable)) expect(Math.abs(p.cable!.from.x - p.cable!.to.x)).toBeLessThan(1);
+  });
+});

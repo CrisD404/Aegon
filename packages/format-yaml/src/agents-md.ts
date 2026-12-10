@@ -103,6 +103,11 @@ Dónde y cómo corre el software en cada ambiente (C4 deployment):
 - **Lo que no se sabe se marca, no se inventa**: \`pending: [ VLAN ID por confirmar ]\` en un elemento,
   una relación o una interfaz. Aegon lo muestra en el lienzo y lo lista en \`lint\`. Al definir el
   dato, quitá el texto.
+- **Trazabilidad**: \`refs: [ F-03, FW-0142 ]\` en una relación (o en uno de sus protocolos) son los IDs
+  con los que el flujo se conoce afuera: el del modelado de amenazas, la regla del firewall.
+  \`threats\` (\`{ id, title, severity, controls }\`) y \`controls\` (\`{ id, title }\`) van en el elemento
+  o la relación donde caen, y \`zone\` es la zona de confianza de una red o un grupo. Usá los IDs y
+  los títulos de la fuente; no inventes amenazas ni controles.
 - \`interfaces\` (en \`node\` e \`infra\`): un equipo que está en varias redes lleva una interfaz por red,
   \`{ name: eth1, network: <nodo red o subred>, address, gateway }\`. \`gateway\` va solo en la interfaz
   por la que sale; sin él, esa interfaz solo ve su red. No la modeles como un elemento aparte unido

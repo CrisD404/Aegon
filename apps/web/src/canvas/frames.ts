@@ -1,4 +1,4 @@
-import { NODE_TYPE_LABEL, findTechnology, pendingText, type Element, type ElementOf } from '@aegon/core';
+import { NODE_TYPE_LABEL, findTechnology, pendingText, shieldOf, zoneLabel, type Element, type ElementOf } from '@aegon/core';
 import type { Rect } from './edges/geometry.ts';
 
 /**
@@ -53,6 +53,14 @@ const PENDING_CHAR_W = 6.1;
 const PENDING_PAD_W = 26;
 export const PENDING_MAX_W = 240;
 const PENDING_H = 21;
+/** Zona de confianza en el título (`.c4-zone`): Inter 10 px 600 en mayúsculas, relleno 6 + 6, 6 de separación y 6 de aire. */
+const ZONE_CHAR_W = 6.7;
+const zoneWidth = (zone: string | undefined) => (zone?.trim() ? 6 + 12 + zoneLabel(zone).length * ZONE_CHAR_W + 6 : 0);
+/** Escudo en el título (`.c4-shield`): ícono de 10, relleno y número, más 6 de separación. */
+const shieldWidth = (el: Element) => {
+  const mark = shieldOf(el);
+  return mark ? 6 + 22 + String(mark.threats || mark.controls).length * 6.2 : 0;
+};
 const GROUP_NAME_CHAR_W = 7; // Inter 12 px, 600
 const GROUP_DETAIL_CHAR_W = 6.8; // Inter 12 px, 500
 const BOUNDARY_NAME_CHAR_W = 7.6; // Inter 13 px, 650
@@ -83,7 +91,7 @@ export function frameTitleRect(el: Element, frame: Rect): Rect {
     const descLines = desc ? Math.min(2, Math.ceil((desc.length * DEPLOY_DESC_CHAR_W) / room)) : 0;
     const todo = pendingText(el.pending);
     const text = Math.max(
-      el.name.length * DEPLOY_NAME_CHAR_W + count,
+      el.name.length * DEPLOY_NAME_CHAR_W + count + zoneWidth(el.zone) + shieldWidth(el),
       caption.length * DEPLOY_CAPTION_CHAR_W,
       ids.length * DEPLOY_IDS_CHAR_W,
       descW,
@@ -95,7 +103,7 @@ export function frameTitleRect(el: Element, frame: Rect): Rect {
     // Arriba 10 e izquierda 12; píldora con relleno 6/8, ícono de 14 y separaciones de 6.
     const detail = groupDetail(el);
     const text =
-      el.name.length * GROUP_NAME_CHAR_W + (detail ? 6 + detail.length * GROUP_DETAIL_CHAR_W : 0);
+      el.name.length * GROUP_NAME_CHAR_W + (detail ? 6 + detail.length * GROUP_DETAIL_CHAR_W : 0) + zoneWidth(el.zone);
     w = Math.min(12 + 6 + 14 + 6 + text + 8, frame.w - 12);
     h = 10 + 21;
   } else {

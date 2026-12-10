@@ -28,13 +28,15 @@ import { agentsMd, GITATTRIBUTES, GITIGNORE } from './agents-md.ts';
 const ORDER = {
   workspace: ['schema', 'id', 'name', 'description', 'organization', 'architect', 'code', 'version', 'date', 'defaultView', 'strictC4', 'environments', 'finops', 'extensions'],
   element: [
-    'id', 'kind', 'name', 'description', 'parent', 'groups', 'scope', 'status', 'pending', 'risk', 'technology',
+    'id', 'kind', 'name', 'description', 'parent', 'groups', 'scope', 'status', 'pending', 'risk', 'zone', 'technology',
     'containerType', 'role', 'store', 'bus', 'group', 'node', 'infra', 'instance', 'addresses', 'interfaces', 'resource', 'owner',
-    'tags', 'links', 'environments', 'finops', 'load', 'properties', 'docs', 'extensions',
+    'tags', 'threats', 'controls', 'links', 'environments', 'finops', 'load', 'properties', 'docs', 'extensions',
   ],
-  relation: ['id', 'from', 'to', 'label', 'description', 'protocols', 'ports', 'direction', 'back', 'policy', 'when', 'calls', 'status', 'pending', 'tags', 'properties', 'extensions'],
+  relation: ['id', 'from', 'to', 'refs', 'label', 'description', 'protocols', 'ports', 'direction', 'back', 'policy', 'when', 'calls', 'status', 'pending', 'threats', 'controls', 'tags', 'properties', 'extensions'],
   back: ['label', 'protocols', 'ports'],
-  protocol: ['id', 'ports', 'policy', 'when'],
+  protocol: ['id', 'ports', 'policy', 'when', 'refs'],
+  threat: ['id', 'title', 'severity', 'controls'],
+  control: ['id', 'title'],
   view: ['id', 'name', 'level', 'scope', 'environment', 'description', 'nodes', 'edges', 'notes', 'expanded', 'folded', 'extensions'],
   note: ['element', 'x', 'y', 'w', 'tone', 'text'],
   store: ['engine', 'customEngine', 'customIcon', 'type', 'version', 'managed'],
@@ -82,6 +84,8 @@ export function canonicalElement(el: Element, environments: readonly string[] = 
   if ('node' in el && el.node) value.node = ordered(el.node, ORDER.node);
   if ('instance' in el && el.instance) value.instance = ordered(el.instance, ORDER.instance);
   if ('interfaces' in el && el.interfaces) value.interfaces = el.interfaces.map((i) => ordered(i, ORDER.interface));
+  if (el.threats) value.threats = el.threats.map((t) => ordered(t, ORDER.threat));
+  if (el.controls) value.controls = el.controls.map((c) => ordered(c, ORDER.control));
   if (el.links) value.links = el.links.map((l) => ordered(l, ORDER.link));
   if (el.properties) value.properties = orderedRecord(el.properties, (v) => v);
   if (el.finops) {
@@ -98,6 +102,8 @@ export function canonicalRelation(rel: Relation): Record<string, unknown> {
   const value: Record<string, unknown> = { ...rel };
   if (rel.protocols) value.protocols = protocols(rel.protocols);
   if (rel.back) value.back = ordered({ ...rel.back, ...(rel.back.protocols ? { protocols: protocols(rel.back.protocols) } : {}) }, ORDER.back);
+  if (rel.threats) value.threats = rel.threats.map((t) => ordered(t, ORDER.threat));
+  if (rel.controls) value.controls = rel.controls.map((c) => ordered(c, ORDER.control));
   return ordered(value, ORDER.relation);
 }
 

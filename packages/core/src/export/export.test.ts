@@ -59,9 +59,9 @@ describe('política de los flujos en los exportadores', () => {
     const text = toMermaid(demoModel(), 'datacenter-red-prod');
     expect(text).toMatch(/vlan_cajeros x--x\|"\[Denegado\] Sin tránsito"\| vlan_sucursales/);
     expect(text).toMatch(/sonda_monitoreo -\.->\|"\[Opcional\] Mide el enlace<br\/>\[ICMP\]"\| enlace_sucursales/);
-    expect(text).toContain('[Condicional] Administra la sonda (Solo con un cambio aprobado)');
+    expect(text).toContain('[Condicional] F-01: Administra la sonda (Solo con un cambio aprobado)');
     // El protocolo que no sigue a su flecha lo dice al lado.
-    expect(text).toContain('SNMP :161 · SSH :22 (denegado)');
+    expect(text).toContain('SNMP :161 (FW-0150) · SSH :22 (denegado)');
     expect(text).toContain('HTTPS :443 · Syslog :514 (deshabilitado)');
   });
 
@@ -109,5 +109,24 @@ describe('datos de red en los formatos de texto', () => {
     const out = exportModel(demoModel(), 'mermaid', { view: 'datacenter-red-prod' });
     expect(out).toContain('VLAN 110 · 10.50.10.0/24 · gw 10.50.10.1');
     expect(exportModel(demoModel(), 'plantuml-c4', { view: 'datacenter-red-prod' })).toContain('VLAN 120');
+  });
+});
+
+describe('trazabilidad en los formatos de texto', () => {
+  it('los identificadores van delante de la etiqueta y los de un protocolo, con él', () => {
+    const mermaid = exportModel(demoModel(), 'mermaid', { view: 'datacenter-red-prod' });
+    expect(mermaid).toContain('"F-03: Consulta el estado<br/>[SNMP :161 (FW-0150) · SSH :22 (denegado)]"');
+    expect(mermaid).toContain('[HTTPS :8443 (FW-0142)]');
+    const plantuml = exportModel(demoModel(), 'plantuml-c4', { view: 'datacenter-red-prod' });
+    expect(plantuml).toContain('F-01: Administra la sonda');
+    expect(plantuml).toContain('HTTPS :8443 (FW-0142)');
+    // Una relación sin identificadores queda como estaba.
+    expect(mermaid).toContain('|"Deja pasar<br/>[HTTPS :8443]"|');
+  });
+
+  it('la zona de confianza va con los datos del marco', () => {
+    const mermaid = exportModel(demoModel(), 'mermaid', { view: 'datacenter-red-prod' });
+    expect(mermaid).toContain('Zona Restringida · VLAN 120 · 10.50.20.0/24 · gw 10.50.20.1');
+    expect(mermaid).toContain('Zona Gestión · VLAN 110');
   });
 });

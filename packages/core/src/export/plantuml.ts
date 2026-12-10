@@ -2,7 +2,7 @@ import type { Model } from '../model/index.ts';
 import type { Element, Id, View } from '../schema/index.ts';
 import { OpError } from '../ops/index.ts';
 import { allViewEdges } from '../ops/commands.ts';
-import { aliasMap, deploymentDetails, deploymentTree, edgeLabel, frameView, isExternalDeep, protocolsText, techText, viewNotes, viewsToExport, type DeploymentTreeNode } from './shared.ts';
+import { aliasMap, deploymentDetails, deploymentTree, edgeLabel, frameName, frameView, isExternalDeep, protocolsText, techText, viewNotes, viewsToExport, type DeploymentTreeNode } from './shared.ts';
 import { INFRA_TYPE_LABEL, NODE_TYPE_LABEL } from '../catalog/index.ts';
 
 /**
@@ -105,7 +105,7 @@ export function viewToPlantUml(model: Model, view: View, aliases = aliasMap(mode
   }
   for (const g of framed.groups) {
     const provider = g.element.kind === 'group' ? g.element.group.provider : '';
-    lines.push(`Boundary(${a(g.element.id)}, ${str(g.element.name)}, ${str(provider)}) {`);
+    lines.push(`Boundary(${a(g.element.id)}, ${str(frameName(g.element))}, ${str(provider)}) {`);
     for (const el of g.members) lines.push(`  ${elementLine(model, el, a(el.id))}`);
     lines.push('}');
   }

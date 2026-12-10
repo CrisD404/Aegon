@@ -141,6 +141,7 @@ Reglas:
 - `lint` avisa (`[not-deployed]`) por cada contenedor, base o bus del sistema desplegado que no tenga instancia en ese ambiente. Desplegalos o contá en la respuesta que el despliegue es parcial.
 - Usá direcciones y hosts reales solo si salen del repositorio que estás leyendo; en ejemplos, `example.com`.
 - **Lo que la fuente no dice se marca como pendiente, no se inventa ni se omite.** `--pending "<qué falta>"` (repetible) en `add` y `connect`: `add node "VLAN de sucursales" --node-type subnet --addresses 10.50.30.0/24 --pending "VLAN ID por confirmar"`, `connect sonda enlace -p icmp --pending "Confirmar si se mide por ICMP"`. En el YAML es `pending: [ <texto> ]` en el elemento, la relación o una interfaz (`- { name: eth2, network: vlan-sucursales, pending: [ IP por asignar ] }`). El lienzo lo muestra en ámbar con un reloj y `lint` lista todos los pendientes: copiá esa lista en la respuesta. Al definir el dato, borrá el texto.
+- **Si la fuente es un modelado de amenazas** (o una matriz de reglas de firewall), llevá sus identificadores al modelo para que el diagrama se lea contra ella: `connect ... --refs F-03` (y `-p https:443#FW-0142` para la regla de un protocolo), `threat <dónde> T-07 "<título>" --severity high --controls C-02,C-05`, `control <dónde> C-02 "<título>"` en el elemento o la relación donde el control se aplica, y `--zone <zona>` en las redes (`add node ... --zone Restringida`). Usá los IDs y los títulos de la fuente, tal cual; no inventes amenazas ni controles para completar.
 
 ## Flujos
 

@@ -1,7 +1,8 @@
 import { descendantsOf, pendingText, type Model } from '../model/index.ts';
 import type { Id, NodeLayout, View } from '../schema/index.ts';
 import { allViewEdges, sizeOf, type ViewEdge } from '../ops/commands.ts';
-import { relationBack, relationPolicy, relationTechRows, techMarkText, type TechMark, type TechRow } from '../catalog/index.ts';
+import { relationBack, relationPolicy, relationTechRows, techMarkText, techRowText, type TechMark, type TechRow } from '../catalog/index.ts';
+import { shieldOf, type ShieldMark } from '../security/index.ts';
 import type { Op } from '../ops/index.ts';
 import { isFrameInView, visualParentOf } from './index.ts';
 
@@ -115,15 +116,22 @@ export interface EdgeLabelBlock {
   when?: string;
   /** Lo que falta definir del flujo (`pending`), en un renglón: el primero y cuántos más. */
   pending?: string;
+  /** Identificadores visibles del flujo (`refs`): chips delante de lo que hace. */
+  refs?: string[];
+  /** Los de cada renglón de `techLines` (un protocolo con sus propios `refs`), en el mismo orden. */
+  lineRefs?: (string[] | undefined)[];
+  /** Escudo del flujo: sus amenazas y controles. Va con los identificadores. */
+  shield?: ShieldMark;
 }
 
 /** Los renglones de un sentido como bloque de etiqueta. */
-function techBlock(rows: TechRow[]): Pick<EdgeLabelBlock, 'tech' | 'techLines' | 'marks'> {
+function techBlock(rows: TechRow[]): Pick<EdgeLabelBlock, 'tech' | 'techLines' | 'marks' | 'lineRefs'> {
   const shown = clampTech(rows, (hidden): TechRow => ({ text: `+${hidden} más` }));
   return {
-    tech: rows.map((r) => (r.mark ? `${r.text} (${techMarkText(r.mark)})` : r.text)).join(' · '),
+    tech: rows.map(techRowText).join(' · '),
     techLines: shown.map((r) => r.text),
     ...(shown.some((r) => r.mark) ? { marks: shown.map((r) => r.mark) } : {}),
+    ...(shown.some((r) => r.refs) ? { lineRefs: shown.map((r) => r.refs) } : {}),
   };
 }
 
@@ -152,7 +160,17 @@ export function edgeLabelParts(edge: Pick<ViewEdge, 'relations' | 'implied' | 'p
   const returning = single ? relationBack(rel) : undefined;
   const back = returning ? { label: returning.label, ...techBlock(relationTechRows(returning, inherited, look)) } : undefined;
   const pending = single ? pendingText(rel.pending) : '';
-  return { label, ...main, ...(single && rel.when ? { when: rel.when } : {}), ...(pending ? { pending } : {}), ...(back ? { back } : {}) };
+  // Lo que identifica al flujo y su escudo son de una relación sola, igual que su condición.
+  const shield = single ? shieldOf(rel) : undefined;
+  return {
+    label,
+    ...main,
+    ...(single && rel.when ? { when: rel.when } : {}),
+    ...(pending ? { pending } : {}),
+    ...(single && rel.refs?.length ? { refs: rel.refs } : {}),
+    ...(shield ? { shield } : {}),
+    ...(back ? { back } : {}),
+  };
 }
 
 // Medidas de `.c4-edge-label` en el lienzo: Inter 11 px (línea 14,3), mono 10 px, hasta 200 px.
@@ -184,6 +202,34 @@ function wrapText(text: string, maxChars: number): { lines: number; longest: num
 
 /** El reloj que va delante de un pendiente. */
 const PENDING_ICON_W = 14;
+// Chips de identificadores (`.c4-edge-ref`): mono 9,5 px con relleno 4 + 4 y 4 de separación; el
+// escudo, ícono de 10 + número. El renglón de chips mide 17 de alto.
+const REF_CHAR_W = 5.8;
+const REF_PAD_W = 9;
+const REF_GAP = 4;
+const REFS_LINE_H = 17;
+const refWidth = (ref: string) => ref.length * REF_CHAR_W + REF_PAD_W;
+const shieldWidth = (mark: ShieldMark) => 21 + String(mark.threats || mark.controls).length * REF_CHAR_W;
+
+/** Renglones y ancho que ocupan los chips de una etiqueta (identificadores y escudo). */
+function chipsRow(refs: readonly string[] | undefined, shield: ShieldMark | undefined, inner: number): { lines: number; width: number } {
+  const widths = [...(refs ?? []).map(refWidth), ...(shield ? [shieldWidth(shield)] : [])];
+  if (!widths.length) return { lines: 0, width: 0 };
+  let lines = 1;
+  let current = 0;
+  let widest = 0;
+  for (const w of widths) {
+    const next = current ? current + REF_GAP + w : w;
+    if (current && next > inner) {
+      widest = Math.max(widest, current);
+      lines += 1;
+      current = w;
+    } else {
+      current = next;
+    }
+  }
+  return { lines, width: Math.min(inner, Math.max(widest, current)) };
+}
 /** Lo que suma la flechita de sentido delante de la etiqueta de cada lado. */
 const LABEL_ARROW_W = 15;
 /** Separación entre los dos bloques cuando van apilados en una sola etiqueta. */
@@ -192,15 +238,17 @@ const LABEL_STACK_GAP = 5;
 /** Tamaño aproximado de un bloque de etiqueta tal como lo dibuja el lienzo (null si está vacío). */
 export function edgeLabelBlockSize(block: EdgeLabelBlock | undefined, arrow = false): { width: number; height: number } | null {
   if (!block) return null;
-  const { label, techLines, marks, when, pending } = block;
-  if (!label && !techLines.length && !when && !pending) return null;
+  const { label, techLines, marks, when, pending, refs, lineRefs, shield } = block;
+  if (!label && !techLines.length && !when && !pending && !refs?.length && !shield) return null;
   const inner = LABEL_MAX_W - LABEL_PAD_W - (arrow ? LABEL_ARROW_W : 0);
   const main = label ? wrapText(label, Math.floor(inner / LABEL_CHAR_W)) : { lines: 0, longest: 0 };
   const sub = { lines: 0, longest: 0 };
   techLines.forEach((line, i) => {
     // La marca va en el mismo renglón: "⊘ [SSH :22]", "[Syslog :514] deshabilitado".
     const mark = marks?.[i];
-    const text = !mark ? `[${line}]` : mark.policy === 'denied' ? `⊘ [${line}]` : `[${line}] ${techMarkText(mark)}`;
+    const base = !mark ? `[${line}]` : mark.policy === 'denied' ? `⊘ [${line}]` : `[${line}] ${techMarkText(mark)}`;
+    // Los identificadores del protocolo van en su renglón, después: "[HTTPS :443] FW-0142".
+    const text = [base, ...(lineRefs?.[i] ?? [])].join(' ');
     const wrapped = wrapText(text, Math.floor(inner / TECH_CHAR_W));
     sub.lines += wrapped.lines;
     sub.longest = Math.max(sub.longest, wrapped.longest);
@@ -208,11 +256,14 @@ export function edgeLabelBlockSize(block: EdgeLabelBlock | undefined, arrow = fa
   const note = when ? wrapText(when, Math.floor(inner / LABEL_CHAR_W)) : { lines: 0, longest: 0 };
   // El pendiente va en un renglón propio, con su reloj delante.
   const todo = pending ? wrapText(pending, Math.floor((inner - PENDING_ICON_W) / LABEL_CHAR_W)) : { lines: 0, longest: 0 };
+  const chips = chipsRow(refs, shield, inner);
   const width = Math.min(
     LABEL_MAX_W,
-    Math.max(main.longest * LABEL_CHAR_W, note.longest * LABEL_CHAR_W, todo.lines ? todo.longest * LABEL_CHAR_W + PENDING_ICON_W : 0, sub.longest * TECH_CHAR_W) + LABEL_PAD_W + (arrow ? LABEL_ARROW_W : 0),
+    Math.max(main.longest * LABEL_CHAR_W, note.longest * LABEL_CHAR_W, todo.lines ? todo.longest * LABEL_CHAR_W + PENDING_ICON_W : 0, sub.longest * TECH_CHAR_W, chips.width) +
+      LABEL_PAD_W +
+      (arrow ? LABEL_ARROW_W : 0),
   );
-  const height = (main.lines + note.lines + todo.lines) * LABEL_LINE_H + sub.lines * TECH_LINE_H + LABEL_PAD_H;
+  const height = (main.lines + note.lines + todo.lines) * LABEL_LINE_H + sub.lines * TECH_LINE_H + chips.lines * REFS_LINE_H + LABEL_PAD_H;
   return { width: Math.ceil(width), height: Math.ceil(height) };
 }
 

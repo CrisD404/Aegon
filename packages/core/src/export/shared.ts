@@ -1,5 +1,6 @@
 import { ancestorsOf, sortedValues, type Model } from '../model/index.ts';
 import type { Element, Id, Policy, Relation, View } from '../schema/index.ts';
+import { zoneLabel } from '../security/index.ts';
 import { POLICY_LABEL, findBroker, findEngine, findTechnology, mostOpenPolicy, relationPolicy, relationTechnologyBothWays } from '../catalog/index.ts';
 import { OpError } from '../ops/index.ts';
 import { levelRank } from '../rules/hierarchy.ts';
@@ -91,10 +92,19 @@ export function withPolicy(label: string, relations: readonly Relation[]): strin
   return policy === 'allowed' ? text : [`[${POLICY_LABEL[policy]}]`, text].filter(Boolean).join(' ');
 }
 
+/**
+ * Los identificadores visibles de una relación van delante de lo que hace: `F-03, FW-0142: Consulta
+ * el estado`. Solo cuando la línea es esa relación sola.
+ */
+export function withRefs(label: string, relations: readonly Relation[]): string {
+  const refs = relations.length === 1 ? (relations[0]!.refs ?? []) : [];
+  return refs.length ? [refs.join(', '), label].filter(Boolean).join(': ') : label;
+}
+
 /** Etiqueta de una relación del lienzo; las implícitas resumen las relaciones que agrupan. */
 export function edgeLabel(edge: ViewEdge): string {
   const labels = [...new Set(edge.relations.map((r) => r.label).filter((l): l is string => !!l))];
-  if (!edge.implied) return withPolicy(labels[0] ?? '', edge.relations);
+  if (!edge.implied) return withPolicy(withRefs(labels[0] ?? '', edge.relations), edge.relations);
   if (labels.length <= 2) return withPolicy(labels.join(' / '), edge.relations);
   return withPolicy(`${labels.slice(0, 2).join(' / ')} +${labels.length - 2}`, edge.relations);
 }
@@ -172,10 +182,16 @@ export function deploymentTree(model: Model, view: View): DeploymentTreeNode[] {
   return roots;
 }
 
-/** Texto de los detalles de despliegue (direcciones, recurso, tamaño). */
+/** Nombre de un marco con su zona de confianza, si la tiene: `Red de cajeros (Zona Restringida)`. */
+export function frameName(el: Element): string {
+  return (el.kind === 'group' || el.kind === 'node') && el.zone ? `${el.name} (${zoneLabel(el.zone)})` : el.name;
+}
+
+/** Texto de los detalles de despliegue (zona, direcciones, recurso, tamaño). */
 export function deploymentDetails(el: Element): string {
   const parts: string[] = [];
   if (el.kind === 'node') {
+    if (el.zone) parts.push(zoneLabel(el.zone));
     if (el.node.size) parts.push(el.node.size);
     if (el.node.instances && el.node.instances > 1) parts.push(`x${el.node.instances}`);
     if (el.node.vlan) parts.push(`VLAN ${el.node.vlan}`);
