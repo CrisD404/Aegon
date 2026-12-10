@@ -9432,6 +9432,29 @@ function removeEntry(model, key, id, kind) {
 function interfacesOf(el) {
 	return el && (el.kind === "node" || el.kind === "infra") ? el.interfaces ?? [] : [];
 }
+/**
+* Equipo por cuyas interfaces sale a la red un elemento: él mismo si las tiene o, si no, el más
+* cercano de los que lo contienen (la VM donde corre una instancia). Null si ninguno las tiene.
+*/
+function networkHost(model, id) {
+	if (interfacesOf(model.elements[id]).length) return id;
+	return ancestorsOf(model, id).find((a) => interfacesOf(a).length)?.id ?? null;
+}
+/**
+* Redes en las que un equipo está por una interfaz: la de cada interfaz y, si esa es una subred,
+* las redes que la contienen (la VPC de la subred), porque dentro de ellas el tráfico tampoco sale.
+*/
+function pluggedNetworks(model, host) {
+	const out = new Set();
+	for (const iface of interfacesOf(model.elements[host])) {
+		out.add(iface.network);
+		for (const a of ancestorsOf(model, iface.network)) {
+			if (a.kind !== "node" || a.node.type !== "network" && a.node.type !== "subnet") break;
+			out.add(a.id);
+		}
+	}
+	return out;
+}
 /** IPv4 como número, o null si el texto no es una (`10.20.10.5`; acepta el prefijo `/24` detrás). */
 function parseIpv4(text) {
 	const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?:\/\d{1,2})?$/.exec(text.trim());
@@ -9469,11 +9492,11 @@ function nextInterfaceName(interfaces) {
 	while (taken.has(`${prefix}${n}`)) n++;
 	return `${prefix}${n}`;
 }
-/** Avisos sobre las interfaces de red: redes que no existen, direcciones fuera de su red y rutas dudosas. */
 /** Puerta de enlace por defecto de una red (`node.gateway`). */
 function networkGateway(el) {
 	return el?.kind === "node" ? el.node.gateway : void 0;
 }
+/** Avisos sobre las interfaces de red: redes que no existen, direcciones fuera de su red y rutas dudosas. */
 function interfaceDiagnostics(model) {
 	const out = [];
 	for (const el of sortedValues(model.elements)) {
@@ -9570,6 +9593,10 @@ function interfaceDiagnostics(model) {
 * Una denegación entre dos cosas (dos redes, dos zonas, dos equipos) vale para todo lo que tienen
 * adentro: si además hay un flujo abierto entre algo de un lado y algo del otro, uno de los dos está
 * mal y se avisa. Sin protocolos, la denegación niega todo; con protocolos, solo esos.
+*
+* Un equipo con interfaces en varias redes está en todas ellas, no solo en la que lo contiene: lo
+* que habla con algo de una red en la que tiene una interfaz va por esa interfaz, dentro de esa
+* red, y no es tránsito desde la red de la que cuelga.
 */
 const isOpen = (policy) => policy !== "denied" && policy !== "disabled";
 /** Los sentidos de una relación: la ida y, si es bidireccional, la vuelta (con lo suyo o lo mismo que la ida). */
@@ -9599,6 +9626,31 @@ function policyDiagnostics(model) {
 		let set = within.get(id);
 		if (!set) within.set(id, set = new Set([id, ...ancestorsOf(model, id).map((a) => a.id)]));
 		return set;
+	};
+	const plugs = new Map();
+	const plugOf = (id) => {
+		let plug = plugs.get(id);
+		if (plug === void 0) {
+			const host = networkHost(model, id);
+			plugs.set(id, plug = host ? {
+				host,
+				networks: pluggedNetworks(model, host)
+			} : null);
+		}
+		return plug;
+	};
+	/**
+	* ¿El tráfico entre `a` y `b` va por una red que comparten, sin cruzar `bound` (el lado de `a`
+	* en la denegación)? Vale cuando el equipo de `a` tiene una interfaz en una red donde también
+	* está `b`. No vale si lo denegado es el propio equipo (por la interfaz que sea, sigue siendo
+	* él) ni si esa red está dentro de lo denegado.
+	*/
+	const lateral = (a, b, bound) => {
+		const plug = plugOf(a);
+		if (!plug || plug.host === bound || !scopeOf(plug.host).has(bound)) return false;
+		const there = new Set([...scopeOf(b), ...plugOf(b)?.networks ?? []]);
+		for (const network of plug.networks) if (there.has(network) && !scopeOf(network).has(bound)) return true;
+		return false;
 	};
 	const denials = [];
 	for (const rel of relations) {
@@ -9640,6 +9692,7 @@ function policyDiagnostics(model) {
 				if (denial.rel.id === rel.id || reported.has(denial.rel.id)) continue;
 				if (!scopeOf(way.from).has(denial.from) || !scopeOf(way.to).has(denial.to)) continue;
 				if (way.from === denial.from && way.to === denial.to) continue;
+				if (lateral(way.from, way.to, denial.from) || lateral(way.to, way.from, denial.to)) continue;
 				if (!(denial.all || open.some((c) => c.id && denial.protocols.has(c.id) || c.ports.some((p) => denial.ports.has(p))))) continue;
 				reported.add(denial.rel.id);
 				const a = model.elements[denial.from];

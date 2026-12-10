@@ -112,6 +112,37 @@ describe('política de los flujos', () => {
     expect(codes(withOps([{ type: 'relation.add', relation: { id: 'enlace-sucursales--cajeros', from: 'enlace-sucursales', to: 'cajeros' } }]), 'enlace-sucursales--cajeros')).toEqual(['denied-transit']);
   });
 
+  it('un equipo con una interfaz en la red del otro le habla por ahí: no es tránsito', () => {
+    // El colector cuelga de la VLAN de cajeros y habla con el enlace, que está en la de sucursales.
+    const colector = (interfaces?: { name: string; network: string }[]): Op => ({
+      type: 'element.add',
+      element: { id: 'colector', kind: 'node', name: 'Colector', parent: 'vlan-cajeros', node: { type: 'vm' }, ...(interfaces ? { interfaces } : {}) },
+    });
+    const flow: Op = { type: 'relation.add', relation: { id: 'colector--enlace-sucursales', from: 'colector', to: 'enlace-sucursales', protocols: [{ id: 'snmp', ports: [161] }] } };
+    const at = (...ops: Op[]) => codes(withOps(ops), 'colector--enlace-sucursales');
+    expect(at(colector(), flow)).toEqual(['denied-transit']);
+    // Con una interfaz en la VLAN de sucursales, va por esa red: no cruza de una a la otra.
+    const eth1 = { name: 'eth1', network: 'vlan-sucursales' };
+    expect(at(colector([eth1]), flow)).toEqual([]);
+    expect(at(colector([{ name: 'eth0', network: 'vlan-cajeros' }, eth1]), flow)).toEqual([]);
+    // Una interfaz en otra red no cambia nada.
+    expect(at(colector([{ name: 'eth1', network: 'vlan-gestion' }]), flow)).toEqual(['denied-transit']);
+    // Lo que corre dentro del equipo sale por sus interfaces.
+    const agent: Op[] = [
+      { type: 'element.add', element: { id: 'agente', kind: 'instance', name: 'Agente', parent: 'colector', environments: ['prod'], instance: { of: 'core-bancario' } } },
+      { type: 'relation.add', relation: { id: 'agente--enlace-sucursales', from: 'agente', to: 'enlace-sucursales' } },
+    ];
+    expect(codes(withOps([colector([eth1]), ...agent]), 'agente--enlace-sucursales')).toEqual([]);
+    expect(codes(withOps([colector(), ...agent]), 'agente--enlace-sucursales')).toEqual(['denied-transit']);
+    // También del otro lado: el que tiene la interfaz en la red del origen es el destino.
+    const back: Op = { type: 'relation.add', relation: { id: 'enlace-sucursales--colector', from: 'enlace-sucursales', to: 'colector' } };
+    expect(codes(withOps([colector([eth1]), back]), 'enlace-sucursales--colector')).toEqual([]);
+    expect(codes(withOps([colector(), back]), 'enlace-sucursales--colector')).toEqual(['denied-transit']);
+    // Si lo denegado es el propio equipo, vale por la interfaz que sea.
+    const own: Op = { type: 'relation.add', relation: { id: 'colector--vlan-sucursales', from: 'colector', to: 'vlan-sucursales', policy: 'denied' } };
+    expect(at(colector([eth1]), own, flow)).toEqual(['denied-transit']);
+  });
+
   it('un flujo que no pasa no contradice la denegación', () => {
     const add = (policy: 'denied' | 'disabled') => withOps([{ type: 'relation.add', relation: { id: 'cajeros--enlace-sucursales', from: 'cajeros', to: 'enlace-sucursales', policy } }]);
     expect(policyDiagnostics(add('denied'))).toEqual([]);

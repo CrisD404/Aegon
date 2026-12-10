@@ -1,6 +1,7 @@
 import { ancestorsOf, sortedValues, type Model } from '../model/index.ts';
 import type { Id, Policy, Relation } from '../schema/index.ts';
 import { relationBack, relationChannels, type RelationChannel } from '../catalog/index.ts';
+import { networkHost, pluggedNetworks } from '../deployment/network.ts';
 import type { Diagnostic } from './index.ts';
 
 /**
@@ -9,6 +10,10 @@ import type { Diagnostic } from './index.ts';
  * Una denegación entre dos cosas (dos redes, dos zonas, dos equipos) vale para todo lo que tienen
  * adentro: si además hay un flujo abierto entre algo de un lado y algo del otro, uno de los dos está
  * mal y se avisa. Sin protocolos, la denegación niega todo; con protocolos, solo esos.
+ *
+ * Un equipo con interfaces en varias redes está en todas ellas, no solo en la que lo contiene: lo
+ * que habla con algo de una red en la que tiene una interfaz va por esa interfaz, dentro de esa
+ * red, y no es tránsito desde la red de la que cuelga.
  */
 
 const isOpen = (policy: Policy) => policy !== 'denied' && policy !== 'disabled';
@@ -40,6 +45,30 @@ export function policyDiagnostics(model: Model): Diagnostic[] {
     let set = within.get(id);
     if (!set) within.set(id, (set = new Set([id, ...ancestorsOf(model, id).map((a) => a.id)])));
     return set;
+  };
+
+  // Redes en las que algo está por una interfaz, suya o del equipo donde corre.
+  const plugs = new Map<Id, { host: Id; networks: Set<Id> } | null>();
+  const plugOf = (id: Id) => {
+    let plug = plugs.get(id);
+    if (plug === undefined) {
+      const host = networkHost(model, id);
+      plugs.set(id, (plug = host ? { host, networks: pluggedNetworks(model, host) } : null));
+    }
+    return plug;
+  };
+  /**
+   * ¿El tráfico entre `a` y `b` va por una red que comparten, sin cruzar `bound` (el lado de `a`
+   * en la denegación)? Vale cuando el equipo de `a` tiene una interfaz en una red donde también
+   * está `b`. No vale si lo denegado es el propio equipo (por la interfaz que sea, sigue siendo
+   * él) ni si esa red está dentro de lo denegado.
+   */
+  const lateral = (a: Id, b: Id, bound: Id): boolean => {
+    const plug = plugOf(a);
+    if (!plug || plug.host === bound || !scopeOf(plug.host).has(bound)) return false;
+    const there = new Set<Id>([...scopeOf(b), ...(plugOf(b)?.networks ?? [])]);
+    for (const network of plug.networks) if (there.has(network) && !scopeOf(network).has(bound)) return true;
+    return false;
   };
 
   // Lo que cada denegación niega, por sentido.
@@ -75,6 +104,8 @@ export function policyDiagnostics(model: Model): Diagnostic[] {
         if (!scopeOf(way.from).has(denial.from) || !scopeOf(way.to).has(denial.to)) continue;
         // La misma pareja es la propia denegación vista desde su otra relación: no hay nada adentro.
         if (way.from === denial.from && way.to === denial.to) continue;
+        // Por una interfaz en la red del otro no se cruza de una red a la otra: es tráfico de esa red.
+        if (lateral(way.from, way.to, denial.from) || lateral(way.to, way.from, denial.to)) continue;
         const clash = denial.all || open.some((c) => (c.id && denial.protocols.has(c.id)) || c.ports.some((p) => denial.ports.has(p)));
         if (!clash) continue;
         reported.add(denial.rel.id);

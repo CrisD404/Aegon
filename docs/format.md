@@ -459,6 +459,8 @@ nivel, el ambiente y el sistema.
   - Política de los flujos: un flujo abierto entre dos cosas que están dentro de dos redes (o
     nodos) cuyo tránsito está denegado, para todo o para ese protocolo o puerto
     (`denied-transit`), y un flujo `conditional` que no dice cuándo vale (`conditional-without-when`).
+    Un equipo con una interfaz en la red del otro extremo le habla por esa interfaz: es tráfico
+    de esa red, no tránsito desde la red de la que cuelga, y no se avisa.
   - Una nota anclada a un elemento que su lienzo no ubica (`note-anchor-missing`).
   - Amenazas: una que nombra un control que nadie declara (`threat-control-missing`) y una alta o
     crítica sin ningún control (`threat-uncontrolled`).
