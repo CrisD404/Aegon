@@ -135,6 +135,11 @@ protocols: [jdbc]
   \`amqp\`, \`jdbc\`, \`sql\`, \`tds\`, \`resp\`, \`s3-api\`, \`sftp\`, \`oidc\`, \`tcp\`, \`bgp\`…). Para decir por
   qué puertos va cada uno: \`protocols: [{ id: dns, ports: [53] }, { id: ntp, ports: [123] }]\`.
   \`ports\` queda para puertos de destino sin protocolo (\`ports: [8080]\`).
+- **Política de un flujo** (\`policy\`, en la relación o en un protocolo): \`allowed\` (por defecto, no
+  se escribe), \`optional\`, \`disabled\`, \`conditional\` (con \`when: <cuándo vale>\`) o \`denied\`. Un
+  flujo que tiene que estar bloqueado **se modela**, no se omite: \`policy: denied\` en la relación
+  entera (entre dos redes, por ejemplo) o en un protocolo (\`- { id: ssh, ports: [ 22 ], policy: denied }\`).
+  Lo denegado y lo deshabilitado no cuenta como dependencia.
 - En una relación bidireccional, \`label\` y \`protocols\` son los de la ida (\`from\` → \`to\`) y
   \`back: { label, protocols }\` los de la vuelta, con los puertos por los que escucha \`from\`. El
   lienzo muestra cada sentido con lo suyo.

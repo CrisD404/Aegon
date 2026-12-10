@@ -1,6 +1,6 @@
 import { parseArgs, type ParseArgsConfig } from 'node:util';
 import { resolve } from 'node:path';
-import { OpError, RISKS, STATUSES, type Risk, type Status } from '@aegon/core';
+import { OpError, POLICIES, RISKS, STATUSES, type Policy, type Risk, type Status } from '@aegon/core';
 import { lint, validate } from './commands/check.ts';
 import { diff } from './commands/diff.ts';
 import { add, connect, layout } from './commands/edit.ts';
@@ -221,13 +221,18 @@ Despliegue:
   -l, --label <texto>      Qué hace la relación ("Lee y escribe", "Publica pagos")
   -d, --description <txt>  Descripción larga
   -p, --protocols <a,b>    Protocolos del catálogo (https, rest, grpc, kafka, jdbc…). Cada uno puede
-                           llevar sus puertos: dns:53,ntp:123,ldap:389/636
+                           llevar sus puertos (dns:53,ntp:123,ldap:389/636) y su política, si no es
+                           la de la relación: https:443,syslog:514=disabled,ssh:22=denied
   --ports <a,b>            Puertos de destino sin protocolo (8080). Si coinciden con el puerto
                            habitual de un protocolo (53 con dns), se muestran junto a ese
   --bidirectional          La comunicación va en ambos sentidos
   --back-label <texto>     Qué hace en el otro sentido (de <hasta> hacia <desde>)
   --back-protocols <a,b>   Protocolos del otro sentido, con los puertos por los que escucha <desde>:
                            smb:445. Con cualquiera de los dos, la relación queda bidireccional
+  --policy <política>      optional (puede abrirse o no), disabled (existe, está apagado),
+                           conditional (vale si se cumple --when) o denied (tiene que estar
+                           bloqueado). Sin la opción, el flujo está permitido
+  --when <texto>           Condición o motivo de la política ("Solo en la ventana de mantenimiento")
   --status <estado>        planned (nuevo), live, changing (se modifica), deprecated (se da de baja), retired
 
 Si ya existe la relación al revés, se vuelve bidireccional y lo indicado queda como su vuelta; si ya
@@ -240,6 +245,8 @@ existe, se completa con lo indicado.`,
       bidirectional: { type: 'boolean' },
       'back-label': { type: 'string' },
       'back-protocols': { type: 'string' },
+      policy: { type: 'string' },
+      when: { type: 'string' },
       status: { type: 'string' },
     },
     run: async (io, pos, v) => {
@@ -261,6 +268,8 @@ existe, se completa con lo indicado.`,
           }),
           direction: v.bidirectional ? 'bidirectional' : undefined,
           back: { label: str(v['back-label']), protocols: list(v['back-protocols'] as string | undefined) },
+          policy: oneOf<Policy>(v.policy, POLICIES, 'policy'),
+          when: str(v.when),
           status: oneOf<Status>(v.status, STATUSES, 'status'),
         },
         { json: !!v.json },

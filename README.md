@@ -99,6 +99,11 @@ Un lienzo, varios niveles (ver [`docs/format.md`](docs/format.md#lienzos)):
   lienzo cada una es un puerto enchufado al borde de su red, unido al equipo por un cable, y las
   flechas llegan al puerto por el que pasa el tráfico. El ejemplo trae la red de monitoreo de un
   datacenter con una sonda en tres VLAN.
+- **Política de los flujos:** una relación, o un protocolo dentro de ella, puede ser opcional,
+  estar deshabilitado, depender de una condición o tener que estar denegado (`policy`, `when`). El
+  lienzo y la exportación lo dibujan distinto (lo denegado, en rojo y terminado en ⊘) y lo explican
+  en la leyenda; lo que no pasa no cuenta como dependencia, y Aegon avisa si un flujo abierto cruza
+  una denegación.
 
 Flujos y comentarios (ver [`docs/format.md`](docs/format.md#flujos)):
 

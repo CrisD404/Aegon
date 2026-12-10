@@ -161,6 +161,44 @@ protocols: [ jdbc ]
   El lienzo dibuja una sola línea con doble punta y una etiqueta por sentido, cada una cerca de la
   punta a la que apunta y con una flechita que dice hacia dónde va (si la flecha es corta, van
   apiladas). `back` solo cuenta con `direction: bidirectional`.
+- **Política de un flujo.** `policy` dice si el tráfico está abierto: `allowed` (por defecto, no se
+  escribe), `optional` (puede abrirse o no), `disabled` (existe pero está apagado), `conditional`
+  (vale solo si se cumple `when`) o `denied` (tiene que estar bloqueado). `when` es un texto libre:
+  la condición de un flujo condicional, o el motivo de los demás. Va en la relación o en un
+  protocolo; el protocolo que no dice nada sigue a su relación:
+
+  ```yaml
+  # model/relations/sonda-monitoreo--cajeros.yaml
+  label: Consulta el estado
+  protocols:
+    - id: snmp
+      ports: [ 161 ]
+    - id: ssh
+      ports: [ 22 ]
+      policy: denied        # SNMP pasa, SSH no
+  ```
+
+  ```yaml
+  # model/relations/vlan-cajeros--vlan-sucursales.yaml: una denegación entera
+  from: vlan-cajeros
+  to: vlan-sucursales
+  label: Sin tránsito
+  direction: bidirectional
+  policy: denied
+  ```
+
+  ```yaml
+  policy: conditional
+  when: Solo con un cambio aprobado
+  ```
+
+  La flecha se dibuja como su protocolo más abierto: denegada va en rojo, cortada y termina en ⊘ en
+  vez de punta; deshabilitada, gris y apagada; opcional, fina y punteada; condicional, normal con
+  la condición en cursiva. El protocolo que no sigue a su flecha lo dice en su renglón
+  (`⊘ [SSH :22]`, `[Syslog :514] deshabilitado`). La leyenda del lienzo y la de la exportación
+  suman las que aparecen. Lo denegado y lo deshabilitado **no es una dependencia**: no cuenta para
+  los ciclos, el riesgo concentrado, el simulador de carga ni el aviso de tráfico sin cifrar. Una
+  denegación entre dos redes (o dos nodos cualesquiera) vale para todo lo que tienen adentro.
 - `ports` son los puertos de destino **sin protocolo asignado** (`ports: [ 8080 ]`). Si la relación
   tiene un solo protocolo son suyos (`[HTTPS :443, :80]`); con varios, cada puerto se muestra con el
   protocolo que lo usa habitualmente (53 con `dns`, 123 con `ntp`) y lo que no se puede asignar
@@ -326,6 +364,9 @@ nivel, el ambiente y el sistema.
   - Interfaces de red: una IP o una puerta de enlace fuera del CIDR de su red, más de una interfaz
     con puerta de enlace, dos con el mismo nombre, o una red que no existe en los ambientes del
     equipo. Una interfaz en una red que no existe o que no es un nodo es un error.
+  - Política de los flujos: un flujo abierto entre dos cosas que están dentro de dos redes (o
+    nodos) cuyo tránsito está denegado, para todo o para ese protocolo o puerto
+    (`denied-transit`), y un flujo `conditional` que no dice cuándo vale (`conditional-without-when`).
   - Elementos que no están en ningún lienzo.
 - `aegon lint` y `analyze` suman:
   - Tráfico sin cifrar (HTTP o puerto 80).

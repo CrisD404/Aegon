@@ -5875,10 +5875,28 @@ const Element = discriminatedUnion("kind", [
 ]);
 const Direction = _enum(["outgoing", "bidirectional"]);
 const Port = number$1().int().min(1).max(65535);
-/** Un protocolo de una relación con los puertos de destino por los que va. */
+/**
+* Política de un flujo: si el tráfico está abierto o no. `allowed` es lo normal y no se escribe;
+* `optional` puede abrirse o no; `disabled` existe pero está apagado; `conditional` vale solo
+* cuando se cumple `when`; `denied` tiene que estar bloqueado (una denegación obligatoria).
+*/
+const POLICIES = [
+	"allowed",
+	"optional",
+	"disabled",
+	"conditional",
+	"denied"
+];
+const Policy = _enum(POLICIES);
+/**
+* Un protocolo de una relación con lo que hace falta decir de él: los puertos de destino por los
+* que va y, si no es la de la relación, su política (`policy`, con `when` para la condición).
+*/
 const ProtocolUse = object({
 	id: string().min(1),
-	ports: array(Port).min(1)
+	ports: array(Port).min(1).optional(),
+	policy: Policy.optional(),
+	when: string().min(1).optional()
 });
 const Protocols = array(union([string().min(1), ProtocolUse]));
 /**
@@ -5913,6 +5931,13 @@ const Relation = object({
 	calls: number$1().nonnegative().optional(),
 	/** Por defecto `outgoing`. */
 	direction: Direction.optional(),
+	/**
+	* Política del flujo (por defecto `allowed`). Vale para toda la relación; un protocolo puede
+	* llevar la suya (`{ id: syslog, ports: [514], policy: disabled }`), que manda sobre esta.
+	*/
+	policy: Policy.optional(),
+	/** Condición o motivo de la política, en una frase ("Solo en la ventana de mantenimiento"). */
+	when: string().min(1).optional(),
 	status: Status.optional(),
 	tags: array(string()).optional(),
 	properties: Properties.optional(),
@@ -8153,6 +8178,21 @@ const INFRA_TYPE_LABEL = {
 	router: "Router",
 	other: "Infraestructura"
 };
+const POLICY_LABEL = {
+	allowed: "Permitido",
+	optional: "Opcional",
+	disabled: "Deshabilitado",
+	conditional: "Condicional",
+	denied: "Denegado"
+};
+/** De la más a la menos abierta: una flecha con varios protocolos se dibuja como el más abierto. */
+const POLICY_OPENNESS = [
+	"allowed",
+	"conditional",
+	"optional",
+	"disabled",
+	"denied"
+];
 const techById = new Map(TECHNOLOGIES.map((t) => [t.id, t]));
 const engineById = new Map(DB_ENGINES.map((e) => [e.id, e]));
 const brokerById = new Map(MESSAGE_BROKERS.map((b) => [b.id, b]));
@@ -8169,10 +8209,6 @@ function findBroker(id) {
 function findProtocol(id) {
 	return protocolById.get(id.toLowerCase());
 }
-/** IDs de los protocolos de una relación, sin sus puertos. */
-function protocolIds(rel) {
-	return (rel.protocols ?? []).map((p) => typeof p === "string" ? p : p.id);
-}
 /**
 * Protocolos de una relación, cada uno con sus puertos. Los puertos sueltos (`ports`) se asignan
 * cuando no hay duda: si la relación tiene un solo protocolo son suyos y, si tiene varios, cada
@@ -8186,7 +8222,9 @@ function relationChannels(rel) {
 		ports: []
 	} : {
 		id: p.id,
-		ports: [...p.ports]
+		ports: [...p.ports ?? []],
+		...p.policy ? { policy: p.policy } : {},
+		...p.when ? { when: p.when } : {}
 	});
 	const plain = channels.filter((_, i) => typeof entries[i] === "string");
 	let loose = [...new Set(rel.ports ?? [])];
@@ -8201,25 +8239,78 @@ function relationChannels(rel) {
 	if (loose.length) channels.push({ ports: loose });
 	return channels;
 }
-/** Todos los puertos de destino de una relación, de cualquier protocolo. */
-function relationPorts(rel) {
-	return [...new Set(relationChannels(rel).flatMap((c) => c.ports))];
-}
 function channelText(c) {
 	return [c.id ? findProtocol(c.id)?.name ?? c.id : "", c.ports.map((p) => `:${p}`).join(", ")].filter(Boolean).join(" ");
 }
+/** La más abierta de varias políticas (`allowed` si no hay ninguna). */
+const mostOpenPolicy = (policies) => POLICY_OPENNESS.find((p) => policies.includes(p)) ?? "allowed";
+const mostOpen = mostOpenPolicy;
+/**
+* Política con la que se dibuja una relación: la del más abierto de sus protocolos (cada uno con la
+* suya o, si no la declara, la de la relación), contando la ida y la vuelta. Una relación con HTTPS
+* permitido y SSH denegado es una flecha normal que marca el SSH; con todo denegado, es una denegación.
+*/
+function relationPolicy(rel) {
+	const own = rel.policy ?? "allowed";
+	const back = relationBack(rel);
+	const channels = [...relationChannels(rel), ...back ? relationChannels(back) : []];
+	return channels.length ? mostOpen(channels.map((c) => c.policy ?? own)) : own;
+}
+/** ¿Pasa tráfico por la relación? No, si está denegada o deshabilitada (no es una dependencia). */
+function carriesTraffic(rel) {
+	const policy = relationPolicy(rel);
+	return policy !== "denied" && policy !== "disabled";
+}
+/**
+* Protocolos y puertos de un sentido de una relación (`way`: la relación o su `back`), un renglón
+* por cada protocolo con puertos; los que no tienen puerto y comparten política van juntos. Cada
+* renglón lleva su marca cuando su política no es la de la flecha (`look`, ver `relationPolicy`).
+*/
+function relationTechRows(way, inherited = way.policy ?? "allowed", look = relationPolicy(way)) {
+	const channels = relationChannels(way);
+	const markOf = (c) => {
+		const policy = c.policy ?? inherited;
+		return policy === look ? void 0 : {
+			policy,
+			...c.when ? { when: c.when } : {}
+		};
+	};
+	const sameMark = (a, b) => a?.policy === b?.policy && a?.when === b?.when;
+	const rows = [];
+	for (const c of channels.filter((c) => c.id && !c.ports.length)) {
+		const mark = markOf(c);
+		const row = rows.find((r) => sameMark(r.mark, mark));
+		if (row) row.text += `, ${channelText(c)}`;
+		else rows.push({
+			text: channelText(c),
+			...mark ? { mark } : {}
+		});
+	}
+	for (const c of channels.filter((c) => c.ports.length)) {
+		const mark = markOf(c);
+		rows.push({
+			text: channelText(c),
+			...mark ? { mark } : {}
+		});
+	}
+	return rows;
+}
+/** Cómo se dice la marca de un renglón en texto plano: "denegado", "opcional", "si hay ventana". */
+function techMarkText(mark) {
+	const word = POLICY_LABEL[mark.policy].toLowerCase();
+	return mark.when ? mark.policy === "conditional" ? mark.when : `${word}: ${mark.when}` : word;
+}
 /**
 * Protocolos y puertos de una relación, un renglón por cada protocolo con puertos ("DNS :53",
-* "LDAP :389, :636"); los que no tienen puerto van juntos en el primero ("REST/JSON, HTTPS").
+* "LDAP :389, :636"); los que no tienen puerto van juntos en el primero ("REST/JSON, HTTPS"). El que
+* no sigue la política de la flecha lo dice al lado: "Syslog :514 (deshabilitado)".
 */
-function relationTechLines(rel) {
-	const channels = relationChannels(rel);
-	const bare = channels.filter((c) => c.id && !c.ports.length).map(channelText);
-	return [...bare.length ? [bare.join(", ")] : [], ...channels.filter((c) => c.ports.length).map(channelText)];
+function relationTechLines(rel, inherited, look) {
+	return relationTechRows(rel, inherited, look).map((r) => r.mark ? `${r.text} (${techMarkText(r.mark)})` : r.text);
 }
 /** Lo mismo en una línea: "HTTPS :443, :80", "DNS :53 · NTP :123", ":1433". */
-function relationTechnology(rel) {
-	return relationTechLines(rel).join(" · ");
+function relationTechnology(rel, inherited, look) {
+	return relationTechLines(rel, inherited, look).join(" · ");
 }
 /**
 * Lo que una relación bidireccional lleva en el sentido contrario (de `to` hacia `from`), si declara
@@ -8253,15 +8344,24 @@ function relationBackWith(back, patch) {
 /** Protocolos de los dos sentidos en una línea, para exportar: "LDAP :389 · ← SMB :445". */
 function relationTechnologyBothWays(rel) {
 	const back = relationBack(rel);
-	const returning = back ? relationTechnology(back) : "";
-	return [relationTechnology(rel), returning ? `← ${returning}` : ""].filter(Boolean).join(" · ");
+	const look = relationPolicy(rel);
+	const returning = back ? relationTechnology(back, rel.policy ?? "allowed", look) : "";
+	return [relationTechnology(rel, rel.policy ?? "allowed", look), returning ? `← ${returning}` : ""].filter(Boolean).join(" · ");
 }
-/** IDs de los protocolos y puertos de una relación contando los dos sentidos (para los chequeos). */
+/**
+* IDs de los protocolos y puertos por los que pasa tráfico en una relación, contando los dos
+* sentidos (para los chequeos). Lo denegado y lo deshabilitado no cuenta: por ahí no pasa nada.
+*/
 function relationUsage(rel) {
 	const back = relationBack(rel);
+	const own = rel.policy ?? "allowed";
+	const open = [...relationChannels(rel), ...back ? relationChannels(back) : []].filter((c) => {
+		const policy = c.policy ?? own;
+		return policy !== "denied" && policy !== "disabled";
+	});
 	return {
-		protocols: [...new Set([...protocolIds(rel), ...back ? protocolIds(back) : []])],
-		ports: [...new Set([...relationPorts(rel), ...back ? relationPorts(back) : []])]
+		protocols: [...new Set(open.flatMap((c) => c.id ? [c.id] : []))],
+		ports: [...new Set(open.flatMap((c) => c.ports))]
 	};
 }
 /** Búsqueda simple por prefijo/substring en nombre, id y keywords. */
@@ -9265,6 +9365,100 @@ function interfaceDiagnostics(model) {
 	return out;
 }
 //#endregion
+//#region packages/core/src/rules/policy.ts
+/**
+* Política de los flujos: lo que no cierra entre lo que se permite y lo que se deniega.
+*
+* Una denegación entre dos cosas (dos redes, dos zonas, dos equipos) vale para todo lo que tienen
+* adentro: si además hay un flujo abierto entre algo de un lado y algo del otro, uno de los dos está
+* mal y se avisa. Sin protocolos, la denegación niega todo; con protocolos, solo esos.
+*/
+const isOpen = (policy) => policy !== "denied" && policy !== "disabled";
+/** Los sentidos de una relación: la ida y, si es bidireccional, la vuelta (con lo suyo o lo mismo que la ida). */
+function waysOf(rel) {
+	const forward = relationChannels(rel);
+	const ways = [{
+		from: rel.from,
+		to: rel.to,
+		channels: forward
+	}];
+	if (rel.direction === "bidirectional") {
+		const back = relationBack(rel);
+		const returning = back ? relationChannels(back) : [];
+		ways.push({
+			from: rel.to,
+			to: rel.from,
+			channels: returning.length ? returning : forward
+		});
+	}
+	return ways;
+}
+function policyDiagnostics(model) {
+	const out = [];
+	const relations = sortedValues(model.relations).filter((r) => model.elements[r.from] && model.elements[r.to]);
+	const within = new Map();
+	const scopeOf = (id) => {
+		let set = within.get(id);
+		if (!set) within.set(id, set = new Set([id, ...ancestorsOf(model, id).map((a) => a.id)]));
+		return set;
+	};
+	const denials = [];
+	for (const rel of relations) {
+		const own = rel.policy ?? "allowed";
+		for (const way of waysOf(rel)) {
+			const denied = way.channels.filter((c) => (c.policy ?? own) === "denied");
+			const all = !way.channels.length && own === "denied";
+			if (!all && !denied.length) continue;
+			denials.push({
+				rel,
+				from: way.from,
+				to: way.to,
+				all,
+				protocols: new Set(denied.flatMap((c) => c.id ? [c.id] : [])),
+				ports: new Set(denied.flatMap((c) => c.ports))
+			});
+		}
+	}
+	for (const rel of relations) {
+		const own = rel.policy ?? "allowed";
+		const entity = {
+			type: "relation",
+			id: rel.id
+		};
+		const from = model.elements[rel.from];
+		const to = model.elements[rel.to];
+		if (rel.policy === "conditional" && !rel.when || [...relationChannels(rel), ...relationChannels(relationBack(rel) ?? {})].some((c) => c.policy === "conditional" && !c.when && !rel.when)) out.push({
+			severity: "warning",
+			code: "conditional-without-when",
+			message: `"${from.name}" → "${to.name}" es condicional pero no dice cuándo vale (when)`,
+			entity
+		});
+		if (!denials.length) continue;
+		const reported = new Set();
+		for (const way of waysOf(rel)) {
+			const open = way.channels.filter((c) => isOpen(c.policy ?? own));
+			if (way.channels.length ? !open.length : !isOpen(own)) continue;
+			for (const denial of denials) {
+				if (denial.rel.id === rel.id || reported.has(denial.rel.id)) continue;
+				if (!scopeOf(way.from).has(denial.from) || !scopeOf(way.to).has(denial.to)) continue;
+				if (way.from === denial.from && way.to === denial.to) continue;
+				if (!(denial.all || open.some((c) => c.id && denial.protocols.has(c.id) || c.ports.some((p) => denial.ports.has(p))))) continue;
+				reported.add(denial.rel.id);
+				const a = model.elements[denial.from];
+				const b = model.elements[denial.to];
+				const what = denial.rel.label ? ` ("${denial.rel.label}")` : "";
+				out.push({
+					severity: "warning",
+					code: "denied-transit",
+					message: `"${model.elements[way.from].name}" → "${model.elements[way.to].name}" está abierto, pero el tráfico de "${a.name}" a "${b.name}" está denegado${what}`,
+					entity
+				});
+			}
+		}
+	}
+	return out;
+}
+//#endregion
 //#region packages/core/src/rules/index.ts
 /**
 * ¿Se puede ubicar este elemento en este lienzo? Devuelve el motivo si no. Un lienzo C4 acepta
@@ -9377,6 +9571,7 @@ function validateModel(model) {
 		});
 	}
 	out.push(...interfaceDiagnostics(model));
+	out.push(...policyDiagnostics(model));
 	const pairs = new Map();
 	for (const rel of sortedValues(model.relations)) {
 		const entity = {
@@ -10320,7 +10515,16 @@ const DEPLOYMENT_OPTIONS = {
 };
 /** Renglones de protocolo que entran en la etiqueta de una flecha; el resto se resume en "+N más". */
 const MAX_TECH_LINES = 4;
-const clampTech = (all) => all.length > MAX_TECH_LINES ? [...all.slice(0, 3), `+${all.length - MAX_TECH_LINES + 1} más`] : all;
+const clampTech = (all, more) => all.length > MAX_TECH_LINES ? [...all.slice(0, 3), more(all.length - MAX_TECH_LINES + 1)] : all;
+/** Los renglones de un sentido como bloque de etiqueta. */
+function techBlock(rows) {
+	const shown = clampTech(rows, (hidden) => ({ text: `+${hidden} más` }));
+	return {
+		tech: rows.map((r) => r.mark ? `${r.text} (${techMarkText(r.mark)})` : r.text).join(" · "),
+		techLines: shown.map((r) => r.text),
+		...shown.some((r) => r.mark) ? { marks: shown.map((r) => r.mark) } : {}
+	};
+}
 /**
 * Texto de la etiqueta de una flecha, igual que en el lienzo: qué hace y, abajo, protocolo y
 * puertos: un renglón por cada protocolo con sus puertos (`techLines`; `tech` es lo mismo en uno).
@@ -10333,19 +10537,20 @@ function edgeLabelParts(edge) {
 		tech: "",
 		techLines: []
 	};
-	const label = edge.implied ? edge.relations.length > 1 ? `${edge.relations.length} relaciones` : rel.label ?? "Relación implícita" : edge.projected && edge.relations.length > 1 ? `${rel.label ?? "Relación"} +${edge.relations.length - 1}` : rel.label;
-	const all = edge.implied ? [] : relationTechLines(rel);
-	const returning = !edge.implied && edge.relations.length === 1 ? relationBack(rel) : void 0;
-	const backLines = returning ? relationTechLines(returning) : [];
+	const single = !edge.implied && edge.relations.length === 1;
+	const inherited = rel.policy ?? "allowed";
+	const look = relationPolicy(rel);
+	const label = edge.implied ? edge.relations.length > 1 ? `${edge.relations.length} relaciones` : rel.label ?? "Relación implícita" : edge.projected && edge.relations.length > 1 ? `${rel.label ?? "Relación"} +${edge.relations.length - 1}` : rel.label ?? (single && look === "denied" ? "Denegado" : void 0);
+	const main = techBlock(edge.implied ? [] : relationTechRows(rel, inherited, look));
+	const returning = single ? relationBack(rel) : void 0;
 	const back = returning ? {
 		label: returning.label,
-		tech: backLines.join(" · "),
-		techLines: clampTech(backLines)
+		...techBlock(relationTechRows(returning, inherited, look))
 	} : void 0;
 	return {
 		label,
-		tech: all.join(" · "),
-		techLines: clampTech(all),
+		...main,
+		...single && rel.when ? { when: rel.when } : {},
 		...back ? { back } : {}
 	};
 }
@@ -10381,8 +10586,8 @@ const LABEL_STACK_GAP = 5;
 /** Tamaño aproximado de un bloque de etiqueta tal como lo dibuja el lienzo (null si está vacío). */
 function edgeLabelBlockSize(block, arrow = false) {
 	if (!block) return null;
-	const { label, techLines } = block;
-	if (!label && !techLines.length) return null;
+	const { label, techLines, marks, when } = block;
+	if (!label && !techLines.length && !when) return null;
 	const inner = 182 - (arrow ? LABEL_ARROW_W : 0);
 	const main = label ? wrapText(label, Math.floor(inner / LABEL_CHAR_W)) : {
 		lines: 0,
@@ -10392,13 +10597,18 @@ function edgeLabelBlockSize(block, arrow = false) {
 		lines: 0,
 		longest: 0
 	};
-	for (const line of techLines) {
-		const wrapped = wrapText(`[${line}]`, Math.floor(inner / TECH_CHAR_W));
+	techLines.forEach((line, i) => {
+		const mark = marks?.[i];
+		const wrapped = wrapText(!mark ? `[${line}]` : mark.policy === "denied" ? `⊘ [${line}]` : `[${line}] ${techMarkText(mark)}`, Math.floor(inner / TECH_CHAR_W));
 		sub.lines += wrapped.lines;
 		sub.longest = Math.max(sub.longest, wrapped.longest);
-	}
-	const width = Math.min(LABEL_MAX_W, Math.max(main.longest * LABEL_CHAR_W, sub.longest * TECH_CHAR_W) + LABEL_PAD_W + (arrow ? LABEL_ARROW_W : 0));
-	const height = main.lines * LABEL_LINE_H + sub.lines * TECH_LINE_H + LABEL_PAD_H;
+	});
+	const note = when ? wrapText(when, Math.floor(inner / LABEL_CHAR_W)) : {
+		lines: 0,
+		longest: 0
+	};
+	const width = Math.min(LABEL_MAX_W, Math.max(main.longest * LABEL_CHAR_W, note.longest * LABEL_CHAR_W, sub.longest * TECH_CHAR_W) + LABEL_PAD_W + (arrow ? LABEL_ARROW_W : 0));
+	const height = (main.lines + note.lines) * LABEL_LINE_H + sub.lines * TECH_LINE_H + LABEL_PAD_H;
 	return {
 		width: Math.ceil(width),
 		height: Math.ceil(height)
@@ -11709,7 +11919,9 @@ function datacenterNetwork() {
 			protocols: [{
 				id: "https",
 				ports: [8443]
-			}]
+			}],
+			policy: "conditional",
+			when: "Solo con un cambio aprobado"
 		}),
 		rel({
 			id: "fw-perimetral--sonda-monitoreo",
@@ -11729,6 +11941,10 @@ function datacenterNetwork() {
 			protocols: [{
 				id: "https",
 				ports: [443]
+			}, {
+				id: "syslog",
+				ports: [514],
+				policy: "disabled"
 			}]
 		}),
 		rel({
@@ -11739,6 +11955,10 @@ function datacenterNetwork() {
 			protocols: [{
 				id: "snmp",
 				ports: [161]
+			}, {
+				id: "ssh",
+				ports: [22],
+				policy: "denied"
 			}]
 		}),
 		rel({
@@ -11746,7 +11966,16 @@ function datacenterNetwork() {
 			from: "sonda-monitoreo",
 			to: "enlace-sucursales",
 			label: "Mide el enlace",
-			protocols: ["icmp"]
+			protocols: ["icmp"],
+			policy: "optional"
+		}),
+		rel({
+			id: "vlan-cajeros--vlan-sucursales",
+			from: "vlan-cajeros",
+			to: "vlan-sucursales",
+			label: "Sin tránsito",
+			direction: "bidirectional",
+			policy: "denied"
 		}),
 		{
 			type: "view.add",
@@ -11782,15 +12011,15 @@ function datacenterNetwork() {
 						y: 150
 					},
 					"sonda-monitoreo": {
-						x: 500,
+						x: 440,
 						y: 350,
-						w: 240,
+						w: 540,
 						h: 140
 					},
 					"vlan-cajeros": {
 						x: 40,
 						y: 560,
-						w: 540,
+						w: 490,
 						h: 230
 					},
 					cajeros: {
@@ -11800,9 +12029,9 @@ function datacenterNetwork() {
 						h: 140
 					},
 					"vlan-sucursales": {
-						x: 660,
+						x: 710,
 						y: 560,
-						w: 540,
+						w: 490,
 						h: 230
 					},
 					"enlace-sucursales": {
@@ -12121,7 +12350,7 @@ function findCycles(model) {
 		via.get(key).add(rel);
 	};
 	for (const rel of sortedValues(model.relations)) {
-		if (isNetworkRelation(model, rel)) continue;
+		if (isNetworkRelation(model, rel) || !carriesTraffic(rel)) continue;
 		add(rel.from, rel.to, rel.id);
 		if (rel.direction === "bidirectional") add(rel.to, rel.from, rel.id);
 	}
@@ -12202,7 +12431,7 @@ function orderCycle(elements, succ) {
 function findMissingProtocols(model) {
 	const out = [];
 	for (const rel of sortedValues(model.relations)) {
-		if (rel.protocols?.length) continue;
+		if (rel.protocols?.length || relationPolicy(rel) === "denied") continue;
 		const from = model.elements[rel.from];
 		const to = model.elements[rel.to];
 		if (!from || !to) continue;
@@ -12228,7 +12457,7 @@ function findHotspots(model) {
 		}
 	};
 	for (const rel of Object.values(model.relations)) {
-		if (!model.elements[rel.from] || !model.elements[rel.to]) continue;
+		if (!model.elements[rel.from] || !model.elements[rel.to] || !carriesTraffic(rel)) continue;
 		depend(rel.from, rel.to);
 		if (rel.direction === "bidirectional") depend(rel.to, rel.from);
 	}
@@ -12300,12 +12529,26 @@ function techText(el) {
 function protocolsText(relations) {
 	return [...new Set(relations.map((r) => relationTechnologyBothWays(r)).filter(Boolean))].join(", ");
 }
+/** Política de una línea que junta relaciones: la más abierta (si alguna pasa, la línea es normal). */
+function edgePolicy(relations) {
+	return mostOpenPolicy(relations.map((r) => relationPolicy(r)));
+}
+/**
+* Lo que no está simplemente permitido lo dice el texto, porque estos formatos no tienen un trazo
+* para cada política: `[Denegado] Sin tránsito`, `[Condicional] Administra (solo con ticket)`.
+*/
+function withPolicy(label, relations) {
+	const policy = edgePolicy(relations);
+	const when = relations.length === 1 ? relations[0].when : void 0;
+	const text = [label, when ? `(${when})` : ""].filter(Boolean).join(" ");
+	return policy === "allowed" ? text : [`[${POLICY_LABEL[policy]}]`, text].filter(Boolean).join(" ");
+}
 /** Etiqueta de una relación del lienzo; las implícitas resumen las relaciones que agrupan. */
 function edgeLabel(edge) {
 	const labels = [...new Set(edge.relations.map((r) => r.label).filter((l) => !!l))];
-	if (!edge.implied) return labels[0] ?? "";
-	if (labels.length <= 2) return labels.join(" / ");
-	return `${labels.slice(0, 2).join(" / ")} +${labels.length - 2}`;
+	if (!edge.implied) return withPolicy(labels[0] ?? "", edge.relations);
+	if (labels.length <= 2) return withPolicy(labels.join(" / "), edge.relations);
+	return withPolicy(`${labels.slice(0, 2).join(" / ")} +${labels.length - 2}`, edge.relations);
 }
 /** Lienzos a exportar: uno (si se pide) o todos, con el lienzo por defecto primero. */
 function viewsToExport(model, viewId) {
@@ -12464,7 +12707,9 @@ function viewToMermaid(model, view, aliases = aliasMap(model, RESERVED)) {
 		const label = edgeLabel(edge);
 		const protocols = protocolsText(edge.relations);
 		const full = [label && text(label), protocols && `[${text(protocols)}]`].filter(Boolean).join("<br/>");
-		const arrow = edge.implied ? edge.bidirectional ? "<-.->" : "-.->" : edge.bidirectional ? "<-->" : "-->";
+		const policy = edgePolicy(edge.relations);
+		const dotted = edge.implied || policy === "optional" || policy === "disabled";
+		const arrow = policy === "denied" ? edge.bidirectional ? "x--x" : "--x" : dotted ? edge.bidirectional ? "<-.->" : "-.->" : edge.bidirectional ? "<-->" : "-->";
 		lines.push(`  ${a(edge.from)} ${arrow}${full ? `|"${full}"|` : ""} ${a(edge.to)}`);
 		if (edge.relations.some((r) => r.status === "planned")) linkStyles.push(i);
 	});
@@ -12697,7 +12942,7 @@ function toStructurizr(model, viewId) {
 			rel.status === "planned" ? "Planificado" : "",
 			...rel.tags ?? []
 		].filter(Boolean);
-		const args = [q(rel.label ?? rel.description), q(protocolsText([rel]))];
+		const args = [q(withPolicy(rel.label ?? rel.description ?? "", [rel])), q(protocolsText([rel]))];
 		if (tags.length) args.push(q(tags.join(",")));
 		out.push(`    ${a(rel.from)} -> ${a(rel.to)} ${args.join(" ")}`);
 	}
@@ -12799,7 +13044,7 @@ function deploymentBlocks(model, a, emitted) {
 			if (![r.from, r.to].map((id) => model.elements[id]).some((e) => e && (e.kind === "node" || e.kind === "infra" || e.kind === "instance"))) return false;
 			return [r.from, r.to].every((id) => placed.has(id));
 		});
-		for (const r of rels) block.push(`      ${alias(r.from)} -> ${alias(r.to)} ${q(r.label ?? r.description)} ${q(protocolsText([r]))}`);
+		for (const r of rels) block.push(`      ${alias(r.from)} -> ${alias(r.to)} ${q(withPolicy(r.label ?? r.description ?? "", [r]))} ${q(protocolsText([r]))}`);
 		lines.push("", `    deploymentEnvironment ${q(env.name)} {`, ...block, "    }");
 	}
 	return {
@@ -13014,7 +13259,7 @@ function simulateLoad(model, scenario) {
 	const edges = [];
 	const entryWeights = new Map();
 	for (const rel of sortedValues(model.relations)) {
-		if (isNetworkRelation(model, rel)) continue;
+		if (isNetworkRelation(model, rel) || !carriesTraffic(rel)) continue;
 		const from = model.elements[rel.from];
 		const to = model.elements[rel.to];
 		if (!from || !to) continue;
@@ -20159,6 +20404,11 @@ protocols: [jdbc]
   \`amqp\`, \`jdbc\`, \`sql\`, \`tds\`, \`resp\`, \`s3-api\`, \`sftp\`, \`oidc\`, \`tcp\`, \`bgp\`…). Para decir por
   qué puertos va cada uno: \`protocols: [{ id: dns, ports: [53] }, { id: ntp, ports: [123] }]\`.
   \`ports\` queda para puertos de destino sin protocolo (\`ports: [8080]\`).
+- **Política de un flujo** (\`policy\`, en la relación o en un protocolo): \`allowed\` (por defecto, no
+  se escribe), \`optional\`, \`disabled\`, \`conditional\` (con \`when: <cuándo vale>\`) o \`denied\`. Un
+  flujo que tiene que estar bloqueado **se modela**, no se omite: \`policy: denied\` en la relación
+  entera (entre dos redes, por ejemplo) o en un protocolo (\`- { id: ssh, ports: [ 22 ], policy: denied }\`).
+  Lo denegado y lo deshabilitado no cuenta como dependencia.
 - En una relación bidireccional, \`label\` y \`protocols\` son los de la ida (\`from\` → \`to\`) y
   \`back: { label, protocols }\` los de la vuelta, con los puertos por los que escucha \`from\`. El
   lienzo muestra cada sentido con lo suyo.
@@ -20274,6 +20524,8 @@ const ORDER = {
 		"ports",
 		"direction",
 		"back",
+		"policy",
+		"when",
 		"calls",
 		"status",
 		"tags",
@@ -20284,6 +20536,12 @@ const ORDER = {
 		"label",
 		"protocols",
 		"ports"
+	],
+	protocol: [
+		"id",
+		"ports",
+		"policy",
+		"when"
 	],
 	view: [
 		"id",
@@ -20438,8 +20696,13 @@ function canonicalElement(el, environments = []) {
 	return ordered(value, ORDER.element);
 }
 function canonicalRelation(rel) {
+	const protocols = (list) => list.map((p) => typeof p === "string" ? p : ordered(p, ORDER.protocol));
 	const value = { ...rel };
-	if (rel.back) value.back = ordered(rel.back, ORDER.back);
+	if (rel.protocols) value.protocols = protocols(rel.protocols);
+	if (rel.back) value.back = ordered({
+		...rel.back,
+		...rel.back.protocols ? { protocols: protocols(rel.back.protocols) } : {}
+	}, ORDER.back);
 	return ordered(value, ORDER.relation);
 }
 function canonicalView(view) {
@@ -110090,21 +110353,30 @@ function normalizeTechnologies(technologies, warnings) {
 }
 /**
 * Protocolos de una relación con los IDs del catálogo (`HTTPS` → `https`, `gRPC` → `grpc`). Cada uno
-* puede traer sus puertos pegados con dos puntos y separados con barra: `dns:53`, `ldap:389/636`.
+* puede traer sus puertos pegados con dos puntos y separados con barra (`dns:53`, `ldap:389/636`) y,
+* después de un igual, su política cuando no es la de la relación: `syslog:514=disabled`, `ssh=denied`.
 */
 function normalizeProtocols(protocols, warnings) {
 	return protocols.map((entry) => {
-		const text = typeof entry === "string" ? /^(.+?):([\d/+]+)$/.exec(entry.trim()) : null;
-		const name = typeof entry === "string" ? text ? text[1] : entry.trim() : entry.id;
-		const ports = typeof entry === "string" ? text ? text[2].split(/[/+]/).filter(Boolean).map(Number) : [] : entry.ports;
+		const [spec = "", mark] = typeof entry === "string" ? entry.trim().split("=") : [];
+		const text = typeof entry === "string" ? /^(.+?):([\d/+]+)$/.exec(spec.trim()) : null;
+		const name = typeof entry === "string" ? text ? text[1] : spec.trim() : entry.id;
+		const ports = typeof entry === "string" ? text ? text[2].split(/[/+]/).filter(Boolean).map(Number) : [] : entry.ports ?? [];
+		const policy = typeof entry === "string" ? mark?.trim().toLowerCase() : entry.policy;
+		if (policy !== void 0 && !POLICIES.includes(policy)) throw new WorkspaceError("invalid-field", `Política inválida en "${name}": ${policy} (${POLICIES.join(", ")})`);
+		const when = typeof entry === "string" ? void 0 : entry.when;
 		const bad = ports.filter((p) => !Number.isInteger(p) || p < 1 || p > 65535);
 		if (bad.length) throw new WorkspaceError("invalid-field", `Puertos inválidos en "${name}": ${bad.join(", ")} (1 a 65535)`);
 		const id = catalogId(PROTOCOLS, name, findProtocol);
 		if (!id) warnings.push(`Protocolo "${name}" fuera del catálogo: se guarda tal cual`);
-		return ports.length ? {
+		const marked = policy && policy !== "allowed" ? { policy } : {};
+		if (!ports.length && !("policy" in marked) && !when) return id ?? name;
+		return {
 			id: id ?? name,
-			ports: [...new Set(ports)]
-		} : id ?? name;
+			...ports.length ? { ports: [...new Set(ports)] } : {},
+			...marked,
+			...when ? { when } : {}
+		};
 	});
 }
 function planConnect(model, input) {
@@ -110122,6 +110394,8 @@ function planConnect(model, input) {
 		fields.ports = [...input.ports];
 	}
 	if (input.direction && input.direction !== "outgoing") fields.direction = input.direction;
+	if (input.policy && input.policy !== "allowed") fields.policy = input.policy;
+	if (input.when) fields.when = input.when;
 	if (input.status) fields.status = input.status;
 	if (input.tags?.length) fields.tags = input.tags;
 	const returning = {};
@@ -110897,13 +111171,18 @@ Despliegue:
   -l, --label <texto>      Qué hace la relación ("Lee y escribe", "Publica pagos")
   -d, --description <txt>  Descripción larga
   -p, --protocols <a,b>    Protocolos del catálogo (https, rest, grpc, kafka, jdbc…). Cada uno puede
-                           llevar sus puertos: dns:53,ntp:123,ldap:389/636
+                           llevar sus puertos (dns:53,ntp:123,ldap:389/636) y su política, si no es
+                           la de la relación: https:443,syslog:514=disabled,ssh:22=denied
   --ports <a,b>            Puertos de destino sin protocolo (8080). Si coinciden con el puerto
                            habitual de un protocolo (53 con dns), se muestran junto a ese
   --bidirectional          La comunicación va en ambos sentidos
   --back-label <texto>     Qué hace en el otro sentido (de <hasta> hacia <desde>)
   --back-protocols <a,b>   Protocolos del otro sentido, con los puertos por los que escucha <desde>:
                            smb:445. Con cualquiera de los dos, la relación queda bidireccional
+  --policy <política>      optional (puede abrirse o no), disabled (existe, está apagado),
+                           conditional (vale si se cumple --when) o denied (tiene que estar
+                           bloqueado). Sin la opción, el flujo está permitido
+  --when <texto>           Condición o motivo de la política ("Solo en la ventana de mantenimiento")
   --status <estado>        planned (nuevo), live, changing (se modifica), deprecated (se da de baja), retired
 
 Si ya existe la relación al revés, se vuelve bidireccional y lo indicado queda como su vuelta; si ya
@@ -110925,6 +111204,8 @@ existe, se completa con lo indicado.`,
 			bidirectional: { type: "boolean" },
 			"back-label": { type: "string" },
 			"back-protocols": { type: "string" },
+			policy: { type: "string" },
+			when: { type: "string" },
 			status: { type: "string" }
 		},
 		run: async (io, pos, v) => {
@@ -110945,6 +111226,8 @@ existe, se completa con lo indicado.`,
 					label: str(v["back-label"]),
 					protocols: list(v["back-protocols"])
 				},
+				policy: oneOf(v.policy, POLICIES, "policy"),
+				when: str(v.when),
 				status: oneOf(v.status, STATUSES, "status")
 			}, { json: !!v.json });
 		}

@@ -11,7 +11,9 @@ import {
   isFrameInView,
   isNetworkRelation,
   mergedStatus,
+  mostOpenPolicy,
   projectedEdges,
+  relationPolicy,
   relationStatusOf,
   representativeInView,
   sizeOf,
@@ -24,6 +26,7 @@ import {
   type Id,
   type Level,
   type Model,
+  type Policy,
   type Relation,
   type Status,
   type View,
@@ -100,6 +103,8 @@ export interface RelationEdgeData extends Record<string, unknown> {
   status?: Exclude<Status, 'live'>;
   /** La línea lleva la etiqueta del estado: está marcada ella (si lo toma de un extremo, solo el color). */
   statusMark?: boolean;
+  /** Política con la que se dibuja la línea (opcional, deshabilitada, condicional, denegada); sin valor, permitida. */
+  policy?: Exclude<Policy, 'allowed'>;
   /** Despliegue: relación lógica dibujada entre instancias (no hay camino de red explícito). */
   projected?: boolean;
   /** Despliegue: tramo de red (toca un nodo, infraestructura o instancia). */
@@ -208,6 +213,15 @@ function edgeStatus(model: Model, relations: readonly Relation[], ends?: readonl
   if (status === 'live') return {};
   return { status, statusMark: infos.some((i) => i.from === 'own') };
 }
+
+/** Política de una línea que junta relaciones: la más abierta (si alguna pasa, la línea es normal). */
+function edgePolicy(relations: readonly Relation[]): { policy?: Exclude<Policy, 'allowed'> } {
+  const policy = mostOpenPolicy(relations.map((r) => relationPolicy(r)));
+  return policy === 'allowed' ? {} : { policy };
+}
+
+/** Por una línea denegada o deshabilitada no pasa nada: no "fluye" al seleccionar un extremo. */
+const quiet = (data: { policy?: Policy }) => data.policy === 'denied' || data.policy === 'disabled';
 
 /** Dónde quedó la etiqueta de una línea si se la movió a mano, guardado bajo la relación `key`. */
 function labelData(view: View, key: Id): Pick<RelationEdgeData, 'labelKey' | 'labelAt' | 'backLabelAt'> {
@@ -481,9 +495,10 @@ export function deriveEdges(
           implied: false,
           shape: style?.shape ?? 'curved',
           bidirectional,
-          flow: flowOf(a, b, bidirectional, selectedNodes),
+          flow: quiet(edgePolicy([rel])) ? null : flowOf(a, b, bidirectional, selectedNodes),
           fresh: fresh.has(rel.id),
           ...edgeStatus(model, [rel]),
+          ...edgePolicy([rel]),
           ...routeData(view, rel.id, a, b),
           ...portData(a, b),
           ...(view.level === 'deployment' && isNetworkRelation(model, rel)
@@ -524,8 +539,9 @@ export function deriveEdges(
         implied: true,
         shape: 'curved',
         bidirectional: entry.both,
-        flow: flowOf(entry.from, entry.to, entry.both, selectedNodes),
+        flow: quiet(edgePolicy(relations)) ? null : flowOf(entry.from, entry.to, entry.both, selectedNodes),
         fresh: false,
+        ...edgePolicy(relations),
         // Una implícita no se acomoda, pero su etiqueta sí se mueve: se guarda bajo su primera relación.
         ...labelData(view, relations[0]!.id),
         ...portData(entry.from, entry.to),
@@ -557,9 +573,10 @@ export function deriveEdges(
           projected: true,
           shape: view.edges?.[p.relations[0]!.id]?.shape ?? 'curved',
           bidirectional: p.bidirectional,
-          flow: flowOf(p.from, p.to, p.bidirectional, selectedNodes),
+          flow: quiet(edgePolicy(p.relations)) ? null : flowOf(p.from, p.to, p.bidirectional, selectedNodes),
           fresh: false,
           ...edgeStatus(model, p.relations, [p.from, p.to]),
+          ...edgePolicy(p.relations),
           ...routeData(view, p.relations[0]!.id, p.from, p.to),
           ...portData(p.from, p.to),
         },

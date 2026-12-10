@@ -390,8 +390,25 @@ export type Direction = z.infer<typeof Direction>;
 
 const Port = z.number().int().min(1).max(65535);
 
-/** Un protocolo de una relación con los puertos de destino por los que va. */
-export const ProtocolUse = z.object({ id: z.string().min(1), ports: z.array(Port).min(1) });
+/**
+ * Política de un flujo: si el tráfico está abierto o no. `allowed` es lo normal y no se escribe;
+ * `optional` puede abrirse o no; `disabled` existe pero está apagado; `conditional` vale solo
+ * cuando se cumple `when`; `denied` tiene que estar bloqueado (una denegación obligatoria).
+ */
+export const POLICIES = ['allowed', 'optional', 'disabled', 'conditional', 'denied'] as const;
+export const Policy = z.enum(POLICIES);
+export type Policy = z.infer<typeof Policy>;
+
+/**
+ * Un protocolo de una relación con lo que hace falta decir de él: los puertos de destino por los
+ * que va y, si no es la de la relación, su política (`policy`, con `when` para la condición).
+ */
+export const ProtocolUse = z.object({
+  id: z.string().min(1),
+  ports: z.array(Port).min(1).optional(),
+  policy: Policy.optional(),
+  when: z.string().min(1).optional(),
+});
 export type ProtocolUse = z.infer<typeof ProtocolUse>;
 
 const Protocols = z.array(z.union([z.string().min(1), ProtocolUse]));
@@ -430,6 +447,13 @@ export const Relation = z.object({
   calls: z.number().nonnegative().optional(),
   /** Por defecto `outgoing`. */
   direction: Direction.optional(),
+  /**
+   * Política del flujo (por defecto `allowed`). Vale para toda la relación; un protocolo puede
+   * llevar la suya (`{ id: syslog, ports: [514], policy: disabled }`), que manda sobre esta.
+   */
+  policy: Policy.optional(),
+  /** Condición o motivo de la política, en una frase ("Solo en la ventana de mantenimiento"). */
+  when: z.string().min(1).optional(),
   status: Status.optional(),
   tags: z.array(z.string()).optional(),
   properties: Properties.optional(),

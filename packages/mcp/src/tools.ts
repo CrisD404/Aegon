@@ -16,6 +16,7 @@ import {
   MESSAGE_BROKERS,
   OpError,
   PROTOCOLS,
+  POLICIES,
   RISKS,
   STATUSES,
   TECHNOLOGIES,
@@ -103,6 +104,12 @@ const kind = z.enum(ELEMENT_KINDS);
 const status = z.enum(STATUSES);
 const risk = z.enum(RISKS);
 const patch = z.record(z.string(), z.unknown());
+const policy = z.enum(POLICIES).describe('Política del flujo: allowed (por defecto), optional (puede abrirse o no), disabled (existe, está apagado), conditional (vale si se cumple `when`), denied (tiene que estar bloqueado)');
+/** Un protocolo: su ID, o el ID con sus puertos y, si no es la de la relación, su política. */
+const protocolEntry = z.union([
+  z.string(),
+  z.object({ id: z.string().min(1), ports: z.array(z.number().int().min(1).max(65535)).min(1).optional(), policy: policy.optional(), when: z.string().optional() }),
+]);
 
 const leafStepShape = {
   type: z.enum(['message', 'process', 'note', 'goto']),
@@ -633,26 +640,28 @@ export function registerTools(server: McpServer, session: Session): void {
         label: z.string().optional().describe('Qué hace: "Lee y escribe", "Publica pagos"'),
         description: z.string().optional(),
         protocols: z
-          .array(z.union([z.string(), z.object({ id: z.string().min(1), ports: z.array(z.number().int().min(1).max(65535)).min(1) })]))
+          .array(protocolEntry)
           .optional()
-          .describe('IDs del catálogo: https, rest, grpc, graphql, kafka, amqp, jdbc, sql, tds, resp, s3-api, sftp, oidc, tcp, bgp… Para decir por qué puerto va cada uno: "dns:53", "ldap:389/636" o { id: "dns", ports: [53] }'),
+          .describe('IDs del catálogo: https, rest, grpc, graphql, kafka, amqp, jdbc, sql, tds, resp, s3-api, sftp, oidc, tcp, bgp… Para decir por qué puerto va cada uno: "dns:53", "ldap:389/636" o { id: "dns", ports: [53] }. Si un protocolo no sigue la política de la relación: "ssh:22=denied" o { id: "syslog", ports: [514], policy: "disabled" }'),
         ports: z.array(z.number().int().min(1).max(65535)).optional().describe('Puertos de destino sin protocolo asignado: [8080]. Con protocolos, mejor el puerto junto a cada uno'),
         bidirectional: z.boolean().optional(),
         back: z
           .object({
             label: z.string().optional().describe('Qué hace en el otro sentido'),
             protocols: z
-              .array(z.union([z.string(), z.object({ id: z.string().min(1), ports: z.array(z.number().int().min(1).max(65535)).min(1) })]))
+              .array(protocolEntry)
               .optional()
               .describe('Protocolos del otro sentido, con los puertos por los que escucha "from": "smb:445"'),
           })
           .optional()
           .describe('Lo que va en el otro sentido (de "to" hacia "from"). Declararlo vuelve bidireccional la relación; el lienzo dibuja cada sentido con sus protocolos'),
+        policy: policy.optional(),
+        when: z.string().optional().describe('Condición o motivo de la política: "Solo en la ventana de mantenimiento"'),
         status: status.optional(),
       }),
       annotations: WRITE,
     },
-    write(async (ws, args: { from: string; to: string; label?: string; description?: string; protocols?: Relation['protocols']; ports?: number[]; bidirectional?: boolean; back?: { label?: string; protocols?: Relation['protocols'] }; status?: Relation['status'] }) => {
+    write(async (ws, args: { from: string; to: string; label?: string; description?: string; protocols?: Relation['protocols']; ports?: number[]; bidirectional?: boolean; back?: { label?: string; protocols?: Relation['protocols'] }; policy?: Relation['policy']; when?: string; status?: Relation['status'] }) => {
       const plan = planConnect(ws.model, { ...args, direction: args.bidirectional ? 'bidirectional' : undefined });
       const names = `${ws.model.elements[plan.from]!.name} → ${ws.model.elements[plan.to]!.name}`;
       const text = { created: 'Relación creada', bidirectional: 'Relación ahora bidireccional', updated: 'Relación actualizada', exists: 'Ya estaban conectados, sin cambios' }[plan.result];
@@ -666,7 +675,7 @@ export function registerTools(server: McpServer, session: Session): void {
     'update_relation',
     {
       title: 'Modificar relación',
-      description: 'Cambia campos de una relación (label, description, protocols, ports, direction, back, status, tags, from, to). null borra el campo. `back` es lo que va en el otro sentido de una bidireccional: { label, protocols } y se reemplaza entero.',
+      description: 'Cambia campos de una relación (label, description, protocols, ports, direction, back, policy, when, status, tags, from, to). null borra el campo. `policy` es allowed, optional, disabled, conditional o denied (un protocolo puede llevar la suya: { id, ports, policy }). `back` es lo que va en el otro sentido de una bidireccional: { label, protocols } y se reemplaza entero.',
       inputSchema: z.object({ id: z.string().min(1), patch: patch.describe('Campos a cambiar (null = borrar)') }),
       annotations: WRITE,
     },

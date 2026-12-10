@@ -1,7 +1,7 @@
 import { descendantsOf, type Model } from '../model/index.ts';
 import type { Id, NodeLayout, View } from '../schema/index.ts';
 import { allViewEdges, sizeOf, type ViewEdge } from '../ops/commands.ts';
-import { relationBack, relationTechLines } from '../catalog/index.ts';
+import { relationBack, relationPolicy, relationTechRows, techMarkText, type TechMark, type TechRow } from '../catalog/index.ts';
 import type { Op } from '../ops/index.ts';
 import { isFrameInView, visualParentOf } from './index.ts';
 
@@ -99,13 +99,30 @@ const DEPLOYMENT_OPTIONS: ElkLayoutOptions = {
 /** Renglones de protocolo que entran en la etiqueta de una flecha; el resto se resume en "+N más". */
 const MAX_TECH_LINES = 4;
 
-const clampTech = (all: string[]) => (all.length > MAX_TECH_LINES ? [...all.slice(0, MAX_TECH_LINES - 1), `+${all.length - MAX_TECH_LINES + 1} más`] : all);
+const clampTech = <T,>(all: T[], more: (hidden: number) => T) => (all.length > MAX_TECH_LINES ? [...all.slice(0, MAX_TECH_LINES - 1), more(all.length - MAX_TECH_LINES + 1)] : all);
 
 /** Un bloque de la etiqueta de una flecha: qué hace y, abajo, sus protocolos y puertos. */
 export interface EdgeLabelBlock {
   label?: string;
   tech: string;
   techLines: string[];
+  /**
+   * Marca de cada renglón de `techLines` cuya política no es la de la flecha (deshabilitado,
+   * denegado…), en el mismo orden. Solo está cuando algún renglón lleva una.
+   */
+  marks?: (TechMark | undefined)[];
+  /** Condición de la relación (`when`): va en cursiva, bajo lo que hace. */
+  when?: string;
+}
+
+/** Los renglones de un sentido como bloque de etiqueta. */
+function techBlock(rows: TechRow[]): Pick<EdgeLabelBlock, 'tech' | 'techLines' | 'marks'> {
+  const shown = clampTech(rows, (hidden): TechRow => ({ text: `+${hidden} más` }));
+  return {
+    tech: rows.map((r) => (r.mark ? `${r.text} (${techMarkText(r.mark)})` : r.text)).join(' · '),
+    techLines: shown.map((r) => r.text),
+    ...(shown.some((r) => r.mark) ? { marks: shown.map((r) => r.mark) } : {}),
+  };
 }
 
 /**
@@ -117,19 +134,22 @@ export interface EdgeLabelBlock {
 export function edgeLabelParts(edge: Pick<ViewEdge, 'relations' | 'implied' | 'projected'>): EdgeLabelBlock & { back?: EdgeLabelBlock } {
   const rel = edge.relations[0];
   if (!rel) return { tech: '', techLines: [] };
+  // Sola, la relación dice sus protocolos y su condición; agrupada con otras, solo cuántas son.
+  const single = !edge.implied && edge.relations.length === 1;
+  const inherited = rel.policy ?? 'allowed';
+  const look = relationPolicy(rel);
   const label = edge.implied
     ? edge.relations.length > 1
       ? `${edge.relations.length} relaciones`
       : (rel.label ?? 'Relación implícita')
     : edge.projected && edge.relations.length > 1
       ? `${rel.label ?? 'Relación'} +${edge.relations.length - 1}`
-      : rel.label;
-  const all = edge.implied ? [] : relationTechLines(rel);
+      : (rel.label ?? (single && look === 'denied' ? 'Denegado' : undefined));
+  const main = techBlock(edge.implied ? [] : relationTechRows(rel, inherited, look));
   // La vuelta solo cuando la línea es esa relación sola: agrupadas, no hay un sentido que mostrar.
-  const returning = !edge.implied && edge.relations.length === 1 ? relationBack(rel) : undefined;
-  const backLines = returning ? relationTechLines(returning) : [];
-  const back = returning ? { label: returning.label, tech: backLines.join(' · '), techLines: clampTech(backLines) } : undefined;
-  return { label, tech: all.join(' · '), techLines: clampTech(all), ...(back ? { back } : {}) };
+  const returning = single ? relationBack(rel) : undefined;
+  const back = returning ? { label: returning.label, ...techBlock(relationTechRows(returning, inherited, look)) } : undefined;
+  return { label, ...main, ...(single && rel.when ? { when: rel.when } : {}), ...(back ? { back } : {}) };
 }
 
 // Medidas de `.c4-edge-label` en el lienzo: Inter 11 px (línea 14,3), mono 10 px, hasta 200 px.
@@ -167,21 +187,25 @@ const LABEL_STACK_GAP = 5;
 /** Tamaño aproximado de un bloque de etiqueta tal como lo dibuja el lienzo (null si está vacío). */
 export function edgeLabelBlockSize(block: EdgeLabelBlock | undefined, arrow = false): { width: number; height: number } | null {
   if (!block) return null;
-  const { label, techLines } = block;
-  if (!label && !techLines.length) return null;
+  const { label, techLines, marks, when } = block;
+  if (!label && !techLines.length && !when) return null;
   const inner = LABEL_MAX_W - LABEL_PAD_W - (arrow ? LABEL_ARROW_W : 0);
   const main = label ? wrapText(label, Math.floor(inner / LABEL_CHAR_W)) : { lines: 0, longest: 0 };
   const sub = { lines: 0, longest: 0 };
-  for (const line of techLines) {
-    const wrapped = wrapText(`[${line}]`, Math.floor(inner / TECH_CHAR_W));
+  techLines.forEach((line, i) => {
+    // La marca va en el mismo renglón: "⊘ [SSH :22]", "[Syslog :514] deshabilitado".
+    const mark = marks?.[i];
+    const text = !mark ? `[${line}]` : mark.policy === 'denied' ? `⊘ [${line}]` : `[${line}] ${techMarkText(mark)}`;
+    const wrapped = wrapText(text, Math.floor(inner / TECH_CHAR_W));
     sub.lines += wrapped.lines;
     sub.longest = Math.max(sub.longest, wrapped.longest);
-  }
+  });
+  const note = when ? wrapText(when, Math.floor(inner / LABEL_CHAR_W)) : { lines: 0, longest: 0 };
   const width = Math.min(
     LABEL_MAX_W,
-    Math.max(main.longest * LABEL_CHAR_W, sub.longest * TECH_CHAR_W) + LABEL_PAD_W + (arrow ? LABEL_ARROW_W : 0),
+    Math.max(main.longest * LABEL_CHAR_W, note.longest * LABEL_CHAR_W, sub.longest * TECH_CHAR_W) + LABEL_PAD_W + (arrow ? LABEL_ARROW_W : 0),
   );
-  const height = main.lines * LABEL_LINE_H + sub.lines * TECH_LINE_H + LABEL_PAD_H;
+  const height = (main.lines + note.lines) * LABEL_LINE_H + sub.lines * TECH_LINE_H + LABEL_PAD_H;
   return { width: Math.ceil(width), height: Math.ceil(height) };
 }
 

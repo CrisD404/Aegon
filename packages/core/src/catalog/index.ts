@@ -6,6 +6,7 @@ import type {
   GroupProvider,
   InfraType,
   NodeType,
+  Policy,
   ProtocolUse,
   RelationBack,
   Risk,
@@ -465,6 +466,26 @@ export const STATUS_MARK: Readonly<Record<Status, string>> = {
   retired: 'Retirado',
 };
 
+export const POLICY_LABEL: Readonly<Record<Policy, string>> = {
+  allowed: 'Permitido',
+  optional: 'Opcional',
+  disabled: 'Deshabilitado',
+  conditional: 'Condicional',
+  denied: 'Denegado',
+};
+
+/** Qué significa cada política, en una línea (menús y leyendas). */
+export const POLICY_HINT: Readonly<Record<Policy, string>> = {
+  allowed: 'El flujo está abierto',
+  optional: 'Puede abrirse o no',
+  disabled: 'Existe pero está apagado',
+  conditional: 'Vale solo si se cumple la condición',
+  denied: 'Tiene que estar bloqueado',
+};
+
+/** De la más a la menos abierta: una flecha con varios protocolos se dibuja como el más abierto. */
+const POLICY_OPENNESS: readonly Policy[] = ['allowed', 'conditional', 'optional', 'disabled', 'denied'];
+
 export const RISK_LABEL: Readonly<Record<Risk, string>> = {
   low: 'Bajo',
   medium: 'Medio',
@@ -495,11 +516,17 @@ export function findProtocol(id: string): Protocol | undefined {
 
 type ProtocolEntry = string | ProtocolUse;
 type WithProtocols = { protocols?: readonly ProtocolEntry[]; ports?: readonly number[] };
+type WithPolicy = WithProtocols & { policy?: Policy; when?: string };
 
-/** Un protocolo de una relación con sus puertos de destino. Sin `id`: puertos que no tienen protocolo. */
+/**
+ * Un protocolo de una relación con sus puertos de destino. Sin `id`: puertos que no tienen
+ * protocolo. `policy` y `when` solo cuando el protocolo declara los suyos.
+ */
 export interface RelationChannel {
   id?: string;
   ports: number[];
+  policy?: Policy;
+  when?: string;
 }
 
 /** IDs de los protocolos de una relación, sin sus puertos. */
@@ -515,7 +542,9 @@ export function protocolIds(rel: Pick<WithProtocols, 'protocols'>): string[] {
  */
 export function relationChannels(rel: WithProtocols): RelationChannel[] {
   const entries = rel.protocols ?? [];
-  const channels: RelationChannel[] = entries.map((p) => (typeof p === 'string' ? { id: p, ports: [] } : { id: p.id, ports: [...p.ports] }));
+  const channels: RelationChannel[] = entries.map((p) =>
+    typeof p === 'string' ? { id: p, ports: [] } : { id: p.id, ports: [...(p.ports ?? [])], ...(p.policy ? { policy: p.policy } : {}), ...(p.when ? { when: p.when } : {}) },
+  );
   const plain = channels.filter((_, i) => typeof entries[i] === 'string');
   let loose = [...new Set(rel.ports ?? [])];
   if (channels.length === 1 && plain.length === 1) {
@@ -539,7 +568,8 @@ export function channelFields(channels: readonly RelationChannel[]): { protocols
   for (const c of channels) {
     const unique = [...new Set(c.ports)];
     if (!c.id) ports.push(...unique);
-    else protocols.push(unique.length ? { id: c.id, ports: unique } : c.id);
+    else if (!unique.length && !c.policy && !c.when) protocols.push(c.id);
+    else protocols.push({ id: c.id, ...(unique.length ? { ports: unique } : {}), ...(c.policy ? { policy: c.policy } : {}), ...(c.when ? { when: c.when } : {}) });
   }
   return { protocols: protocols.length ? protocols : null, ports: ports.length ? [...new Set(ports)] : null };
 }
@@ -554,22 +584,96 @@ function channelText(c: RelationChannel): string {
   return [name, c.ports.map((p) => `:${p}`).join(', ')].filter(Boolean).join(' ');
 }
 
+/** La más abierta de varias políticas (`allowed` si no hay ninguna). */
+export const mostOpenPolicy = (policies: readonly Policy[]): Policy => POLICY_OPENNESS.find((p) => policies.includes(p)) ?? 'allowed';
+const mostOpen = mostOpenPolicy;
+
+/**
+ * Política con la que se dibuja una relación: la del más abierto de sus protocolos (cada uno con la
+ * suya o, si no la declara, la de la relación), contando la ida y la vuelta. Una relación con HTTPS
+ * permitido y SSH denegado es una flecha normal que marca el SSH; con todo denegado, es una denegación.
+ */
+export function relationPolicy(rel: WithPolicy & { direction?: string; back?: RelationBack }): Policy {
+  const own = rel.policy ?? 'allowed';
+  const back = relationBack(rel);
+  const channels = [...relationChannels(rel), ...(back ? relationChannels(back) : [])];
+  return channels.length ? mostOpen(channels.map((c) => c.policy ?? own)) : own;
+}
+
+/** Todas las políticas que aparecen en una relación: la de la flecha y la de cada protocolo. */
+export function relationPolicies(rel: WithPolicy & { direction?: string; back?: RelationBack }): Policy[] {
+  const own = rel.policy ?? 'allowed';
+  const back = relationBack(rel);
+  const channels = [...relationChannels(rel), ...(back ? relationChannels(back) : [])];
+  return [...new Set([relationPolicy(rel), ...channels.map((c) => c.policy ?? own)])];
+}
+
+/** ¿Pasa tráfico por la relación? No, si está denegada o deshabilitada (no es una dependencia). */
+export function carriesTraffic(rel: WithPolicy & { direction?: string; back?: RelationBack }): boolean {
+  const policy = relationPolicy(rel);
+  return policy !== 'denied' && policy !== 'disabled';
+}
+
+/** Marca de un renglón cuya política no es la de la flecha. */
+export interface TechMark {
+  policy: Policy;
+  when?: string;
+}
+
+/** Un renglón de protocolos de una etiqueta, con su marca si no sigue la política de la flecha. */
+export interface TechRow {
+  text: string;
+  mark?: TechMark;
+}
+
+/**
+ * Protocolos y puertos de un sentido de una relación (`way`: la relación o su `back`), un renglón
+ * por cada protocolo con puertos; los que no tienen puerto y comparten política van juntos. Cada
+ * renglón lleva su marca cuando su política no es la de la flecha (`look`, ver `relationPolicy`).
+ */
+export function relationTechRows(way: WithPolicy, inherited: Policy = way.policy ?? 'allowed', look: Policy = relationPolicy(way)): TechRow[] {
+  const channels = relationChannels(way);
+  const markOf = (c: RelationChannel): TechMark | undefined => {
+    const policy = c.policy ?? inherited;
+    return policy === look ? undefined : { policy, ...(c.when ? { when: c.when } : {}) };
+  };
+  const sameMark = (a?: TechMark, b?: TechMark) => a?.policy === b?.policy && a?.when === b?.when;
+  const rows: TechRow[] = [];
+  // Sin puertos: juntos por política, en el orden en que aparece cada una.
+  for (const c of channels.filter((c) => c.id && !c.ports.length)) {
+    const mark = markOf(c);
+    const row = rows.find((r) => sameMark(r.mark, mark));
+    if (row) row.text += `, ${channelText(c)}`;
+    else rows.push({ text: channelText(c), ...(mark ? { mark } : {}) });
+  }
+  for (const c of channels.filter((c) => c.ports.length)) {
+    const mark = markOf(c);
+    rows.push({ text: channelText(c), ...(mark ? { mark } : {}) });
+  }
+  return rows;
+}
+
+/** Cómo se dice la marca de un renglón en texto plano: "denegado", "opcional", "si hay ventana". */
+export function techMarkText(mark: TechMark): string {
+  const word = POLICY_LABEL[mark.policy].toLowerCase();
+  return mark.when ? (mark.policy === 'conditional' ? mark.when : `${word}: ${mark.when}`) : word;
+}
+
 /**
  * Protocolos y puertos de una relación, un renglón por cada protocolo con puertos ("DNS :53",
- * "LDAP :389, :636"); los que no tienen puerto van juntos en el primero ("REST/JSON, HTTPS").
+ * "LDAP :389, :636"); los que no tienen puerto van juntos en el primero ("REST/JSON, HTTPS"). El que
+ * no sigue la política de la flecha lo dice al lado: "Syslog :514 (deshabilitado)".
  */
-export function relationTechLines(rel: WithProtocols): string[] {
-  const channels = relationChannels(rel);
-  const bare = channels.filter((c) => c.id && !c.ports.length).map(channelText);
-  return [...(bare.length ? [bare.join(', ')] : []), ...channels.filter((c) => c.ports.length).map(channelText)];
+export function relationTechLines(rel: WithPolicy, inherited?: Policy, look?: Policy): string[] {
+  return relationTechRows(rel, inherited, look).map((r) => (r.mark ? `${r.text} (${techMarkText(r.mark)})` : r.text));
 }
 
 /** Lo mismo en una línea: "HTTPS :443, :80", "DNS :53 · NTP :123", ":1433". */
-export function relationTechnology(rel: WithProtocols): string {
-  return relationTechLines(rel).join(' · ');
+export function relationTechnology(rel: WithPolicy, inherited?: Policy, look?: Policy): string {
+  return relationTechLines(rel, inherited, look).join(' · ');
 }
 
-type TwoWay = WithProtocols & { direction?: string; back?: RelationBack };
+type TwoWay = WithPolicy & { direction?: string; back?: RelationBack };
 
 /**
  * Lo que una relación bidireccional lleva en el sentido contrario (de `to` hacia `from`), si declara
@@ -608,16 +712,25 @@ export function relationBackWith(
 /** Protocolos de los dos sentidos en una línea, para exportar: "LDAP :389 · ← SMB :445". */
 export function relationTechnologyBothWays(rel: TwoWay): string {
   const back = relationBack(rel);
-  const returning = back ? relationTechnology(back) : '';
-  return [relationTechnology(rel), returning ? `← ${returning}` : ''].filter(Boolean).join(' · ');
+  const look = relationPolicy(rel);
+  const returning = back ? relationTechnology(back, rel.policy ?? 'allowed', look) : '';
+  return [relationTechnology(rel, rel.policy ?? 'allowed', look), returning ? `← ${returning}` : ''].filter(Boolean).join(' · ');
 }
 
-/** IDs de los protocolos y puertos de una relación contando los dos sentidos (para los chequeos). */
+/**
+ * IDs de los protocolos y puertos por los que pasa tráfico en una relación, contando los dos
+ * sentidos (para los chequeos). Lo denegado y lo deshabilitado no cuenta: por ahí no pasa nada.
+ */
 export function relationUsage(rel: TwoWay): { protocols: string[]; ports: number[] } {
   const back = relationBack(rel);
+  const own = rel.policy ?? 'allowed';
+  const open = [...relationChannels(rel), ...(back ? relationChannels(back) : [])].filter((c) => {
+    const policy = c.policy ?? own;
+    return policy !== 'denied' && policy !== 'disabled';
+  });
   return {
-    protocols: [...new Set([...protocolIds(rel), ...(back ? protocolIds(back) : [])])],
-    ports: [...new Set([...relationPorts(rel), ...(back ? relationPorts(back) : [])])],
+    protocols: [...new Set(open.flatMap((c) => (c.id ? [c.id] : [])))],
+    ports: [...new Set(open.flatMap((c) => c.ports))],
   };
 }
 

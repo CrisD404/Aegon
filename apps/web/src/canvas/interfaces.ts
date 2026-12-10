@@ -63,10 +63,15 @@ function plugsIntoNetwork(model: Model, view: View, owner: Id, iface: NetworkInt
  */
 function seat(owner: Rect, frame: Rect, w: number, title: Rect): { side: PortSide; rect: Rect } {
   const c = center(owner);
-  const cx = clamp(c.x, frame.x, frame.x + frame.w);
-  const cy = clamp(c.y, frame.y, frame.y + frame.h);
+  // Cuánto se separan los dos rectángulos en cada eje (0 si en ese eje se solapan).
+  const dx = Math.max(frame.x - (owner.x + owner.w), owner.x - (frame.x + frame.w), 0);
+  const dy = Math.max(frame.y - (owner.y + owner.h), owner.y - (frame.y + frame.h), 0);
+  // A lo largo del borde, el puerto busca quedar frente al equipo: así el cable sale derecho.
+  const facing = (at: number, a0: number, a1: number, b0: number, b1: number) => (Math.max(a0, b0) <= Math.min(a1, b1) ? clamp(at, Math.max(a0, b0), Math.min(a1, b1)) : at);
+  const tx = facing(c.x, owner.x, owner.x + owner.w, frame.x, frame.x + frame.w);
+  const ty = facing(c.y, owner.y, owner.y + owner.h, frame.y, frame.y + frame.h);
   let side: PortSide;
-  if (cx === c.x && cy === c.y) {
+  if (dx === 0 && dy === 0) {
     // El equipo está dibujado encima de la red sin ser parte de ella: el lado que le queda más cerca.
     const distances: [PortSide, number][] = [
       ['top', c.y - frame.y],
@@ -76,16 +81,17 @@ function seat(owner: Rect, frame: Rect, w: number, title: Rect): { side: PortSid
     ];
     side = distances.reduce((best, d) => (d[1] < best[1] ? d : best))[0];
   } else {
-    side = Math.abs(c.x - cx) >= Math.abs(c.y - cy) ? (c.x < frame.x ? 'left' : 'right') : c.y < frame.y ? 'top' : 'bottom';
+    // Arriba o abajo de la red si está más lejos en vertical (o encolumnado con ella); si no, al costado.
+    side = dy >= dx ? (c.y < frame.y ? 'top' : 'bottom') : c.x < frame.x ? 'left' : 'right';
   }
   if (side === 'top' || side === 'bottom') {
     const from = side === 'top' ? Math.min(title.x + title.w + TITLE_GAP, frame.x + frame.w - CORNER - w) : frame.x + CORNER;
-    const x = clamp(c.x, Math.max(from, frame.x + CORNER) + w / 2, frame.x + frame.w - CORNER - w / 2);
+    const x = clamp(tx, Math.max(from, frame.x + CORNER) + w / 2, frame.x + frame.w - CORNER - w / 2);
     const y = side === 'top' ? frame.y : frame.y + frame.h;
     return { side, rect: { x: x - w / 2, y: y - PORT_H / 2, w, h: PORT_H } };
   }
   // De costado va por fuera, enchufado al borde; si entre el equipo y la red no hay lugar, se mete en el marco.
-  const y = clamp(c.y, frame.y + CORNER + PORT_H / 2, frame.y + frame.h - CORNER - PORT_H / 2);
+  const y = clamp(ty, frame.y + CORNER + PORT_H / 2, frame.y + frame.h - CORNER - PORT_H / 2);
   const gap = side === 'left' ? frame.x - (owner.x + owner.w) : owner.x - (frame.x + frame.w);
   const outside = clamp(gap - 18, Math.min(PLUG, w / 2), w - PLUG);
   const x = side === 'left' ? frame.x - outside : frame.x + frame.w + outside - w;

@@ -509,3 +509,41 @@ describe('binario', () => {
     expect(spawnSync(process.execPath, [MAIN, 'nope'], { encoding: 'utf8' }).status).toBe(2);
   });
 });
+
+describe('aegon connect --policy', () => {
+  it('la política de la relación y la de cada protocolo', async () => {
+    const dir = tempWorkspace(sampleModel());
+    const r = await cli(dir, 'connect', 'web', 'core', '-l', 'Sincroniza', '-p', 'https:443,syslog:514=disabled,ssh=denied', '--policy', 'conditional', '--when', 'Solo en la ventana de cambios');
+    expect(r.code).toBe(0);
+    expect((await modelOnDisk(dir)).relations['web--core']).toMatchObject({
+      policy: 'conditional',
+      when: 'Solo en la ventana de cambios',
+      protocols: [{ id: 'https', ports: [443] }, { id: 'syslog', ports: [514], policy: 'disabled' }, { id: 'ssh', policy: 'denied' }],
+    });
+  });
+
+  it('una denegación entera, sin protocolos', async () => {
+    const dir = tempWorkspace(sampleModel());
+    expect((await cli(dir, 'connect', 'customer', 'api', '-l', 'Sin acceso directo', '--policy', 'denied')).code).toBe(0);
+    const rel = (await modelOnDisk(dir)).relations['customer--api']!;
+    expect(rel).toMatchObject({ policy: 'denied', label: 'Sin acceso directo' });
+    expect(rel.protocols).toBeUndefined();
+  });
+
+  it('rechaza una política que no existe', async () => {
+    const dir = tempWorkspace(sampleModel());
+    const bad = await cli(dir, 'connect', 'customer', 'api', '--policy', 'bloqueado');
+    expect(bad.code).not.toBe(0);
+    const worse = await cli(dir, 'connect', 'customer', 'api', '-p', 'ssh:22=bloqueado');
+    expect(worse.code).not.toBe(0);
+    expect(worse.err).toContain('bloqueado');
+    expect((await modelOnDisk(dir)).relations['customer--api']).toBeUndefined();
+  });
+
+  it('lint avisa el flujo abierto que cruza una denegación', async () => {
+    const dir = tempWorkspace(demoModel());
+    expect((await cli(dir, 'connect', 'cajeros', 'enlace-sucursales', '-p', 'https:443')).code).toBe(0);
+    const lint = await cli(dir, 'lint');
+    expect(lint.out + lint.err).toContain('denied-transit');
+  });
+});

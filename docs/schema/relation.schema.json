@@ -50,11 +50,24 @@
                   "minimum": 1,
                   "maximum": 65535
                 }
+              },
+              "policy": {
+                "type": "string",
+                "enum": [
+                  "allowed",
+                  "optional",
+                  "disabled",
+                  "conditional",
+                  "denied"
+                ]
+              },
+              "when": {
+                "type": "string",
+                "minLength": 1
               }
             },
             "required": [
-              "id",
-              "ports"
+              "id"
             ],
             "additionalProperties": false
           }
@@ -98,11 +111,24 @@
                       "minimum": 1,
                       "maximum": 65535
                     }
+                  },
+                  "policy": {
+                    "type": "string",
+                    "enum": [
+                      "allowed",
+                      "optional",
+                      "disabled",
+                      "conditional",
+                      "denied"
+                    ]
+                  },
+                  "when": {
+                    "type": "string",
+                    "minLength": 1
                   }
                 },
                 "required": [
-                  "id",
-                  "ports"
+                  "id"
                 ],
                 "additionalProperties": false
               }
@@ -130,6 +156,20 @@
         "outgoing",
         "bidirectional"
       ]
+    },
+    "policy": {
+      "type": "string",
+      "enum": [
+        "allowed",
+        "optional",
+        "disabled",
+        "conditional",
+        "denied"
+      ]
+    },
+    "when": {
+      "type": "string",
+      "minLength": 1
     },
     "status": {
       "type": "string",

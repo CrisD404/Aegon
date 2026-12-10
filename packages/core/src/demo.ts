@@ -265,11 +265,13 @@ function datacenterNetwork(): Op[] {
     el({ id: 'cajeros', kind: 'node', name: 'Cajeros automáticos', parent: 'vlan-cajeros', node: { type: 'device', instances: 40 } }),
     el({ id: 'enlace-sucursales', kind: 'infra', name: 'Enlace con sucursales', parent: 'vlan-sucursales', infra: { type: 'link' }, addresses: ['10.50.30.20'] }),
 
-    rel({ id: 'operador--fw-perimetral', from: 'operador', to: 'fw-perimetral', label: 'Administra la sonda', protocols: [{ id: 'https', ports: [8443] }] }),
+    rel({ id: 'operador--fw-perimetral', from: 'operador', to: 'fw-perimetral', label: 'Administra la sonda', protocols: [{ id: 'https', ports: [8443] }], policy: 'conditional', when: 'Solo con un cambio aprobado' }),
     rel({ id: 'fw-perimetral--sonda-monitoreo', from: 'fw-perimetral', to: 'sonda-monitoreo', label: 'Deja pasar', protocols: [{ id: 'https', ports: [8443] }] }),
-    rel({ id: 'sonda-monitoreo--consola-monitoreo', from: 'sonda-monitoreo', to: 'consola-monitoreo', label: 'Envía métricas', protocols: [{ id: 'https', ports: [443] }] }),
-    rel({ id: 'sonda-monitoreo--cajeros', from: 'sonda-monitoreo', to: 'cajeros', label: 'Consulta el estado', protocols: [{ id: 'snmp', ports: [161] }] }),
-    rel({ id: 'sonda-monitoreo--enlace-sucursales', from: 'sonda-monitoreo', to: 'enlace-sucursales', label: 'Mide el enlace', protocols: ['icmp'] }),
+    rel({ id: 'sonda-monitoreo--consola-monitoreo', from: 'sonda-monitoreo', to: 'consola-monitoreo', label: 'Envía métricas', protocols: [{ id: 'https', ports: [443] }, { id: 'syslog', ports: [514], policy: 'disabled' }] }),
+    rel({ id: 'sonda-monitoreo--cajeros', from: 'sonda-monitoreo', to: 'cajeros', label: 'Consulta el estado', protocols: [{ id: 'snmp', ports: [161] }, { id: 'ssh', ports: [22], policy: 'denied' }] }),
+    rel({ id: 'sonda-monitoreo--enlace-sucursales', from: 'sonda-monitoreo', to: 'enlace-sucursales', label: 'Mide el enlace', protocols: ['icmp'], policy: 'optional' }),
+    // Una denegación obligatoria: la sonda está en las dos redes, pero no rutea entre ellas.
+    rel({ id: 'vlan-cajeros--vlan-sucursales', from: 'vlan-cajeros', to: 'vlan-sucursales', label: 'Sin tránsito', direction: 'bidirectional', policy: 'denied' }),
 
     {
       type: 'view.add',
@@ -285,10 +287,10 @@ function datacenterNetwork(): Op[] {
           'vlan-gestion': { x: 40, y: 80, w: 1160, h: 190 },
           'fw-perimetral': { x: 80, y: 150 },
           'consola-monitoreo': { x: 940, y: 150 },
-          'sonda-monitoreo': { x: 440, y: 350, w: 480, h: 140 },
-          'vlan-cajeros': { x: 40, y: 560, w: 540, h: 230 },
+          'sonda-monitoreo': { x: 440, y: 350, w: 540, h: 140 },
+          'vlan-cajeros': { x: 40, y: 560, w: 490, h: 230 },
           cajeros: { x: 80, y: 626, w: 240, h: 140 },
-          'vlan-sucursales': { x: 640, y: 560, w: 560, h: 230 },
+          'vlan-sucursales': { x: 710, y: 560, w: 490, h: 230 },
           'enlace-sucursales': { x: 940, y: 650 },
         },
         // El operador también consulta el core, pero eso no es de este lienzo.

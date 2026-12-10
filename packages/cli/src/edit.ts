@@ -7,6 +7,7 @@ import {
   INSTANCE_OF_KINDS,
   MESSAGE_BROKERS,
   NODE_TYPES,
+  POLICIES,
   PROTOCOLS,
   TECHNOLOGIES,
   KINDS_WITH_TECHNOLOGY,
@@ -42,6 +43,7 @@ import {
   type Model,
   type NodeLayout,
   type Op,
+  type Policy,
   type Relation,
   type RelationPatch,
   type Risk,
@@ -310,10 +312,14 @@ export interface ConnectInput {
   to: string;
   label?: string;
   description?: string;
-  /** IDs del catálogo; cada uno puede traer sus puertos (`dns:53`, o `{ id, ports }`). */
+  /** IDs del catálogo; cada uno puede traer sus puertos y su política (`dns:53`, `ssh:22=denied`, o `{ id, ports, policy }`). */
   protocols?: (string | ProtocolUse)[];
   ports?: number[];
   direction?: Direction;
+  /** Política del flujo: allowed (por defecto), optional, disabled, conditional o denied. */
+  policy?: Policy;
+  /** Condición o motivo de la política. */
+  when?: string;
   /** Lo que va en el otro sentido (de `to` hacia `from`): vuelve bidireccional la relación. */
   back?: { label?: string; protocols?: (string | ProtocolUse)[] };
   status?: Status;
@@ -344,18 +350,27 @@ export function normalizeTechnologies(technologies: readonly string[], warnings:
 
 /**
  * Protocolos de una relación con los IDs del catálogo (`HTTPS` → `https`, `gRPC` → `grpc`). Cada uno
- * puede traer sus puertos pegados con dos puntos y separados con barra: `dns:53`, `ldap:389/636`.
+ * puede traer sus puertos pegados con dos puntos y separados con barra (`dns:53`, `ldap:389/636`) y,
+ * después de un igual, su política cuando no es la de la relación: `syslog:514=disabled`, `ssh=denied`.
  */
 export function normalizeProtocols(protocols: readonly (string | ProtocolUse)[], warnings: string[]): (string | ProtocolUse)[] {
   return protocols.map((entry) => {
-    const text = typeof entry === 'string' ? /^(.+?):([\d/+]+)$/.exec(entry.trim()) : null;
-    const name = typeof entry === 'string' ? (text ? text[1]! : entry.trim()) : entry.id;
-    const ports = typeof entry === 'string' ? (text ? text[2]!.split(/[/+]/).filter(Boolean).map(Number) : []) : entry.ports;
+    const [spec = '', mark] = typeof entry === 'string' ? entry.trim().split('=') : [];
+    const text = typeof entry === 'string' ? /^(.+?):([\d/+]+)$/.exec(spec.trim()) : null;
+    const name = typeof entry === 'string' ? (text ? text[1]! : spec.trim()) : entry.id;
+    const ports = typeof entry === 'string' ? (text ? text[2]!.split(/[/+]/).filter(Boolean).map(Number) : []) : (entry.ports ?? []);
+    const policy = typeof entry === 'string' ? mark?.trim().toLowerCase() : entry.policy;
+    if (policy !== undefined && !(POLICIES as readonly string[]).includes(policy)) {
+      throw new WorkspaceError('invalid-field', `Política inválida en "${name}": ${policy} (${POLICIES.join(', ')})`);
+    }
+    const when = typeof entry === 'string' ? undefined : entry.when;
     const bad = ports.filter((p) => !Number.isInteger(p) || p < 1 || p > 65535);
     if (bad.length) throw new WorkspaceError('invalid-field', `Puertos inválidos en "${name}": ${bad.join(', ')} (1 a 65535)`);
     const id = catalogId(PROTOCOLS, name, findProtocol);
     if (!id) warnings.push(`Protocolo "${name}" fuera del catálogo: se guarda tal cual`);
-    return ports.length ? { id: id ?? name, ports: [...new Set(ports)] } : (id ?? name);
+    const marked = policy && policy !== 'allowed' ? { policy: policy as Policy } : {};
+    if (!ports.length && !('policy' in marked) && !when) return id ?? name;
+    return { id: id ?? name, ...(ports.length ? { ports: [...new Set(ports)] } : {}), ...marked, ...(when ? { when } : {}) };
   });
 }
 
@@ -374,6 +389,8 @@ export function planConnect(model: Model, input: ConnectInput): ConnectPlan {
     fields.ports = [...input.ports];
   }
   if (input.direction && input.direction !== 'outgoing') fields.direction = input.direction;
+  if (input.policy && input.policy !== 'allowed') fields.policy = input.policy;
+  if (input.when) fields.when = input.when;
   if (input.status) fields.status = input.status;
   if (input.tags?.length) fields.tags = input.tags;
   // Lo que va en el otro sentido: declararlo ya dice que la relación es de ida y vuelta.

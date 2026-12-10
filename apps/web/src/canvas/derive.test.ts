@@ -241,3 +241,27 @@ describe('geometría', () => {
     expect(pos.size).toBe(4);
   });
 });
+
+describe('política de los flujos en el lienzo', () => {
+  const model = demoModel();
+  const view = model.views['datacenter-red-prod']!;
+  const edges = deriveEdges(model, view, none, none, none);
+  const edge = (id: string) => edges.find((e) => e.id === id)!;
+
+  it('la línea lleva la política con la que se dibuja', () => {
+    expect(edge('vlan-cajeros--vlan-sucursales').data).toMatchObject({ policy: 'denied', bidirectional: true });
+    expect(edge('operador--fw-perimetral').data!.policy).toBe('conditional');
+    expect(edge('sonda-monitoreo--enlace-sucursales').data!.policy).toBe('optional');
+    // Con un protocolo permitido, la flecha es normal: el denegado se marca en su renglón.
+    expect(edge('sonda-monitoreo--cajeros').data!.policy).toBeUndefined();
+    expect(edge('sonda-monitoreo--consola-monitoreo').data!.policy).toBeUndefined();
+  });
+
+  it('por lo denegado y lo deshabilitado no corre el flujo animado', () => {
+    const off: Relation = { ...model.relations['sonda-monitoreo--consola-monitoreo']!, policy: 'disabled', protocols: ['syslog'] };
+    const next = { ...model, relations: { ...model.relations, [off.id]: off } };
+    const drawn = deriveEdges(next, view, none, none, none).find((e) => e.id === off.id)!;
+    expect(drawn.data).toMatchObject({ policy: 'disabled', flow: null });
+    expect(edge('vlan-cajeros--vlan-sucursales').data!.flow).toBeNull();
+  });
+});

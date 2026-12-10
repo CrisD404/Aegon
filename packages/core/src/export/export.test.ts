@@ -53,3 +53,22 @@ describe('exportadores', () => {
     expect(() => exportModel(sampleModel(), 'svg' as never)).toThrow('Formato desconocido');
   });
 });
+
+describe('política de los flujos en los exportadores', () => {
+  it('Mermaid: lo denegado termina en cruz y lo opcional va punteado', () => {
+    const text = toMermaid(demoModel(), 'datacenter-red-prod');
+    expect(text).toMatch(/vlan_cajeros x--x\|"\[Denegado\] Sin tránsito"\| vlan_sucursales/);
+    expect(text).toMatch(/sonda_monitoreo -\.->\|"\[Opcional\] Mide el enlace<br\/>\[ICMP\]"\| enlace_sucursales/);
+    expect(text).toContain('[Condicional] Administra la sonda (Solo con un cambio aprobado)');
+    // El protocolo que no sigue a su flecha lo dice al lado.
+    expect(text).toContain('SNMP :161 · SSH :22 (denegado)');
+    expect(text).toContain('HTTPS :443 · Syslog :514 (deshabilitado)');
+  });
+
+  it('C4-PlantUML y Structurizr lo dicen en el texto de la relación', () => {
+    expect(toPlantUml(demoModel(), 'datacenter-red-prod')).toContain('"[Denegado] Sin tránsito"');
+    expect(toStructurizr(demoModel())).toContain('"[Denegado] Sin tránsito"');
+    // Lo permitido no cambia.
+    expect(toMermaid(sampleModel(), 'banking-containers')).toContain('web -->|"Llama<br/>[HTTPS]"| api');
+  });
+});

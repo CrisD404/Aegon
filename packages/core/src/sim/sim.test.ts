@@ -119,3 +119,13 @@ describe('simulador de carga', () => {
     expect(result.failureLimit).toEqual({ rps: 1000, bottleneck: 'banking-db' });
   });
 });
+
+describe('política de los flujos en el simulador', () => {
+  it('por un flujo denegado o deshabilitado no pasa carga', () => {
+    const load = (policy: 'denied' | 'disabled' | 'optional') =>
+      simulateLoad(run(demoModel(), { type: 'relation.update', id: 'api-gateway--cuentas-api', patch: { policy } }), { ...HB, rps: 100 }).nodes['cuentas-api']?.load ?? 0;
+    expect(load('denied')).toBe(0);
+    expect(load('disabled')).toBe(0);
+    expect(load('optional')).toBe(100);
+  });
+});

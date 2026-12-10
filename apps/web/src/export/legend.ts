@@ -1,4 +1,4 @@
-import { STATUS_HINT, STATUS_LABEL, allViewEdges, isDeploymentKind, statusCounts, type Element, type Model, type Status, type View } from '@aegon/core';
+import { POLICIES, POLICY_HINT, POLICY_LABEL, STATUS_HINT, STATUS_LABEL, allViewEdges, isDeploymentKind, mostOpenPolicy, relationPolicies, relationPolicy, statusCounts, type Element, type Model, type Policy, type Status, type View } from '@aegon/core';
 
 /**
  * Leyenda de un lienzo exportado: solo lo que el diagrama usa (tipos de elemento y estilos de
@@ -13,6 +13,22 @@ export interface LegendMark {
   status: Status;
   label: string;
   hint: string;
+}
+
+/** Política presente en el lienzo, en una flecha o en uno de sus protocolos (lo permitido no se anota). */
+export interface LegendPolicy {
+  policy: Exclude<Policy, 'allowed'>;
+  label: string;
+  hint: string;
+  /** La muestra va con el color de los tramos de red (en un despliegue, casi todo lo es). */
+  network?: boolean;
+}
+
+/** Políticas que aparecen en las relaciones dadas, de la más a la menos abierta. */
+export function policiesIn(relations: Iterable<Parameters<typeof relationPolicies>[0]>): LegendPolicy[] {
+  const present = new Set<Policy>();
+  for (const r of relations) for (const p of relationPolicies(r)) present.add(p);
+  return POLICIES.flatMap((policy) => (policy !== 'allowed' && present.has(policy) ? [{ policy, label: POLICY_LABEL[policy], hint: POLICY_HINT[policy].toLowerCase() }] : []));
 }
 
 export interface LegendItem {
@@ -34,7 +50,7 @@ export interface LegendLine {
 
 const ORDER = ['actor', 'actor-ext', 'system', 'system-ext', 'container', 'component', 'store', 'bus', 'boundary', 'group', 'node', 'infra', 'instance', 'instance-replicas'];
 
-export function legendFor(model: Model, view: View): { items: LegendItem[]; lines: LegendLine[]; marks: LegendMark[] } {
+export function legendFor(model: Model, view: View): { items: LegendItem[]; lines: LegendLine[]; marks: LegendMark[]; policies: LegendPolicy[] } {
   const items = new Map<string, LegendItem>();
   const add = (item: LegendItem) => items.set(item.key, item);
   const placed = Object.keys(view.nodes)
@@ -85,6 +101,8 @@ export function legendFor(model: Model, view: View): { items: LegendItem[]; line
   const lines = new Map<string, LegendLine>();
   for (const edge of allViewEdges(model, view)) {
     const network = view.level === 'deployment' && !edge.projected && edge.relations.some((r) => [r.from, r.to].some((id) => { const e = model.elements[id]; return !!e && isDeploymentKind(e.kind); }));
+    // Lo denegado no es una flecha más: su muestra es la de la política (rojo, termina en ⊘).
+    if (mostOpenPolicy(edge.relations.map((r) => relationPolicy(r))) === 'denied') continue;
     if (edge.implied) lines.set('implied', { key: 'implied', label: 'Relación implícita (entre elementos internos)', style: 'implied' });
     else if (network) lines.set('network', { key: 'network', label: 'Tramo de red', style: 'network' });
     else lines.set('solid', { key: 'solid', label: view.level === 'deployment' ? 'Relación entre contenedores' : 'Relación', style: 'solid' });
@@ -94,5 +112,6 @@ export function legendFor(model: Model, view: View): { items: LegendItem[]; line
   const lineOrder = ['solid', 'network', 'implied', 'bidirectional'];
   const drawn = allViewEdges(model, view).flatMap((edge) => (edge.implied ? [] : edge.relations.map((r) => r.id)));
   const marks = statusCounts(model, Object.keys(view.nodes), drawn).map(({ status }) => ({ status, label: STATUS_LABEL[status], hint: STATUS_HINT[status].toLowerCase() }));
-  return { items: sortedItems, lines: [...lines.values()].sort((a, b) => lineOrder.indexOf(a.key) - lineOrder.indexOf(b.key)), marks };
+  const policies = policiesIn(allViewEdges(model, view).flatMap((edge) => edge.relations)).map((p) => (lines.has('network') ? { ...p, network: true } : p));
+  return { items: sortedItems, lines: [...lines.values()].sort((a, b) => lineOrder.indexOf(a.key) - lineOrder.indexOf(b.key)), marks, policies };
 }

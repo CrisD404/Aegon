@@ -600,3 +600,16 @@ describe('stdio', () => {
     expect(model.relations['notificaciones--api']).toMatchObject({ label: 'Consulta clientes', protocols: ['rest'] });
   });
 });
+
+describe('política de los flujos por MCP', () => {
+  it('connect y update_relation la escriben en la relación y en cada protocolo', async () => {
+    const created = (await mcp.call('connect', { from: 'web', to: 'core', label: 'Sincroniza', policy: 'conditional', when: 'Solo en la ventana de cambios', protocols: [{ id: 'https', ports: [443] }, { id: 'ssh', policy: 'denied' }] })).json;
+    expect(created).toMatchObject({ result: 'created', id: 'web--core', relation: { policy: 'conditional', when: 'Solo en la ventana de cambios', protocols: [{ id: 'https', ports: [443] }, { id: 'ssh', policy: 'denied' }] } });
+    const updated = (await mcp.call('update_relation', { id: 'web--core', patch: { policy: 'denied', when: null } })).json;
+    expect(updated.relation.policy).toBe('denied');
+    expect(updated.relation.when).toBeUndefined();
+    expect((await modelOnDisk(dir)).relations['web--core']).toMatchObject({ policy: 'denied' });
+    const bad = await mcp.call('connect', { from: 'customer', to: 'api', policy: 'bloqueado' });
+    expect(bad.isError).toBe(true);
+  });
+});

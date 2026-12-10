@@ -1,6 +1,6 @@
 import { ancestorsOf, descendantsOf, sortedValues, type Model } from '../model/index.ts';
 import type { ElementKind, Id, Risk, Status } from '../schema/index.ts';
-import { relationUsage, suggestProtocols } from '../catalog/index.ts';
+import { carriesTraffic, relationPolicy, relationUsage, suggestProtocols } from '../catalog/index.ts';
 import { inEnvironment, isNetworkRelation, isProductionEnvironment, systemsInPlay, undeployedIn } from '../deployment/index.ts';
 import { validateModel, type Diagnostic } from '../rules/index.ts';
 
@@ -232,8 +232,8 @@ function findCycles(model: Model): CycleFinding[] {
     via.get(key)!.add(rel);
   };
   for (const rel of sortedValues(model.relations)) {
-    // Los caminos de red (despliegue) no son dependencias lógicas.
-    if (isNetworkRelation(model, rel)) continue;
+    // Los caminos de red (despliegue) no son dependencias lógicas; lo denegado o apagado, tampoco.
+    if (isNetworkRelation(model, rel) || !carriesTraffic(rel)) continue;
     add(rel.from, rel.to, rel.id);
     if (rel.direction === 'bidirectional') add(rel.to, rel.from, rel.id);
   }
@@ -313,7 +313,8 @@ function orderCycle(elements: Id[], succ: ReadonlyMap<Id, Id[]>): Id[] {
 function findMissingProtocols(model: Model): MissingProtocolFinding[] {
   const out: MissingProtocolFinding[] = [];
   for (const rel of sortedValues(model.relations)) {
-    if (rel.protocols?.length) continue;
+    // Una denegación sin protocolo niega todo: no le falta nada.
+    if (rel.protocols?.length || relationPolicy(rel) === 'denied') continue;
     const from = model.elements[rel.from];
     const to = model.elements[rel.to];
     if (!from || !to) continue;
@@ -342,7 +343,7 @@ function findHotspots(model: Model): Hotspot[] {
     }
   };
   for (const rel of Object.values(model.relations)) {
-    if (!model.elements[rel.from] || !model.elements[rel.to]) continue;
+    if (!model.elements[rel.from] || !model.elements[rel.to] || !carriesTraffic(rel)) continue;
     depend(rel.from, rel.to);
     if (rel.direction === 'bidirectional') depend(rel.to, rel.from);
   }

@@ -34,6 +34,7 @@ import {
   type ElementPatch,
   type Id,
   type BusDetails,
+  type Policy,
   type Relation,
   type Risk,
   type StoreDetails,
@@ -58,6 +59,7 @@ import { useUi } from '../store/ui.ts';
 import { useWorkspace } from '../store/workspace.ts';
 import { convertToInstances, convertToNodes, deleteElement, detailInDeployment, drillInto, removeSelectionFromView, renameView, resetRoute, setSelectionStatus } from '../lib/actions.ts';
 import { STATUS_MENU, StatusDot, StatusPicker } from '../ui/StatusPicker.tsx';
+import { PolicyPicker } from '../ui/PolicyPicker.tsx';
 import { IMPLIED_PREFIX, PROJECTED_PREFIX } from '../canvas/derive.ts';
 import { DeploymentFields, NetworkFields, NodeDetailFields, networkSummary, nodeDetailsSummary } from './DeploymentFields.tsx';
 import { viewBadge } from '../lib/view-badge.ts';
@@ -187,6 +189,7 @@ function PortsInput({ ports, placeholder, label, testId, onChange }: { ports: re
 function ProtocolsField({
   rel,
   to,
+  inherited,
   withPorts,
   update,
   testId = 'relation-protocols',
@@ -195,6 +198,8 @@ function ProtocolsField({
   rel: Pick<Relation, 'protocols' | 'ports'>;
   /** Quien escucha en este sentido: de ahí salen las sugerencias. */
   to: Element | undefined;
+  /** Política de la relación: la que sigue cada protocolo si no declara la suya. */
+  inherited: Policy;
   withPorts: boolean;
   update: (patch: ReturnType<typeof channelFields>) => void;
   testId?: string;
@@ -214,8 +219,20 @@ function ProtocolsField({
         const p = c.id ? findProtocol(c.id) : undefined;
         const name = c.id ? (p?.name ?? c.id) : 'Sin protocolo';
         const key = c.id ?? 'otros';
+        const change = (patch: Partial<RelationChannel>) =>
+          write(
+            channels.map((x, j) => {
+              if (j !== i) return x;
+              const next = { ...x, ...patch };
+              if (!next.policy) delete next.policy;
+              // La condición es de la política: sin una propia, no queda suelta.
+              if (!next.when || !next.policy) delete next.when;
+              return next;
+            }),
+          );
         return (
-          <div key={key} className="flex items-center gap-1.5" data-testid={`protocol-row-${key}`}>
+          <div key={key} className="flex flex-col gap-1">
+          <div className="flex items-center gap-1.5" data-testid={`protocol-row-${key}`}>
             <span className={cn('flex min-w-0 flex-1 items-center gap-1.5 text-[12.5px]', c.id ? 'text-fg' : 'text-fg-subtle')}>
               {c.id ? <TechIcon icon={p?.icon ?? 'glyph:plug'} label={name} size={13} /> : null}
               <span className="truncate">{name}</span>
@@ -228,6 +245,7 @@ function ProtocolsField({
               // Un renglón sin protocolo existe solo por sus puertos: sin ellos se va.
               onChange={(ports) => write(channels.flatMap((x, j) => (j !== i ? [x] : x.id || ports.length ? [{ ...x, ports }] : [])))}
             />
+            {c.id ? <PolicyPicker compact policy={c.policy} inherited={inherited} onChange={(policy) => change({ policy: policy ?? undefined })} testId={`protocol-policy-${key}`} /> : null}
             <button
               type="button"
               aria-label={`Quitar ${name}`}
@@ -237,6 +255,10 @@ function ProtocolsField({
             >
               <X size={12} />
             </button>
+          </div>
+          {c.policy === 'conditional' ? (
+            <DraftText value={c.when ?? ''} onCommit={(when) => change({ when: when || undefined })} placeholder={`Cuándo vale ${name}`} aria-label={`Condición de ${name}`} className="h-7 text-[12px]" data-testid={`protocol-when-${key}`} />
+          ) : null}
           </div>
         );
       })}
@@ -251,6 +273,27 @@ function ProtocolsField({
         placeholder={channels.length ? 'Agregar otro…' : 'https, grpc, jdbc, kafka…'}
       />
     </div>
+  );
+}
+
+/** Texto corto que se escribe sin que el modelo lo pise a mitad de camino; avisa cada cambio. */
+function DraftText({ value, onCommit, ...rest }: { value: string; onCommit: (v: string) => void } & Omit<React.ComponentProps<typeof TextInput>, 'value' | 'onChange'>) {
+  const [text, setText] = useState(value);
+  const [focused, setFocused] = useState(false);
+  useEffect(() => {
+    if (!focused) setText(value);
+  }, [value, focused]);
+  return (
+    <TextInput
+      {...rest}
+      value={text}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+      onChange={(e) => {
+        setText(e.target.value);
+        onCommit(e.target.value.trim());
+      }}
+    />
   );
 }
 
@@ -909,6 +952,7 @@ function RelationInspector({ rel }: { rel: Relation }) {
   const routed = hasManualRoute(view?.edges?.[rel.id]);
   const status = relationStatusOf(model, rel);
   const twoWay = rel.direction === 'bidirectional';
+  const own = rel.policy ?? 'allowed';
   const withPorts = view?.level === 'deployment';
   const suggestedFor = (el: Element | undefined) => (el ? `Sugeridos para ${kindCaption(el).split(' · ')[0]!.toLowerCase()}` : undefined);
   // Recién creada, el foco va a la etiqueta (lo siguiente es escribirla). Al seleccionar una que ya
@@ -921,15 +965,31 @@ function RelationInspector({ rel }: { rel: Relation }) {
         kind="Relación"
         id={rel.id}
         title={<div className="text-[15px] font-semibold">{from?.name} {twoWay ? '↔' : '→'} {to?.name}</div>}
-        below={<StatusPicker info={status} sourceName={status.source ? model.elements[status.source]?.name : undefined} onChange={(v) => update({ status: v === 'live' ? null : v }, 'status')} />}
+        below={
+          <div className="flex flex-wrap items-center gap-1.5">
+            <StatusPicker info={status} sourceName={status.source ? model.elements[status.source]?.name : undefined} onChange={(v) => update({ status: v === 'live' ? null : v }, 'status')} />
+            {/* Volver a permitido se lleva también la condición: era de la política. */}
+            <PolicyPicker policy={rel.policy} onChange={(v) => update(v ? { policy: v } : { policy: null, ...(rel.when ? { when: null } : {}) }, 'policy')} />
+          </div>
+        }
       />
+      {own !== 'allowed' ? (
+        <Field label={own === 'conditional' ? 'Cuándo vale' : 'Motivo'} hint={own === 'conditional' ? undefined : 'Opcional'}>
+          <TextInput
+            value={rel.when ?? ''}
+            onChange={(e) => update({ when: e.target.value || null }, 'when')}
+            placeholder={own === 'conditional' ? 'Solo en la ventana de mantenimiento' : own === 'denied' ? 'Sin tránsito entre estas redes' : 'Se habilita si hace falta'}
+            data-testid="relation-when"
+          />
+        </Field>
+      ) : null}
       <Field label="Etiqueta">
         <TextInput value={rel.label ?? ''} onChange={(e) => update({ label: e.target.value || null }, 'label')} placeholder="Lee datos, publica eventos…" autoFocus={fresh} data-testid="relation-label" />
       </Field>
       {/* En una bidireccional, estos son los de la ida: el puerto es del que escucha, o sea del destino. */}
       <Field label={twoWay && to ? `Protocolos y puertos hacia ${to.name}` : 'Protocolos y puertos'} hint={twoWay ? undefined : suggestedFor(to)}>
         {/* Cada alta, baja o cambio de puertos es un paso de deshacer propio (no se juntan como al tipear). */}
-        <ProtocolsField rel={rel} to={to} withPorts={withPorts} update={(patch) => dispatch({ type: 'relation.update', id: rel.id, patch }, { label: 'Protocolos de la relación' })} />
+        <ProtocolsField rel={rel} to={to} inherited={own} withPorts={withPorts} update={(patch) => dispatch({ type: 'relation.update', id: rel.id, patch }, { label: 'Protocolos de la relación' })} />
       </Field>
       <Field label="Dirección">
         {/* Volver a un solo sentido descarta lo que se había cargado para la vuelta (Ctrl+Z lo devuelve). */}
@@ -952,6 +1012,7 @@ function RelationInspector({ rel }: { rel: Relation }) {
             <ProtocolsField
               rel={rel.back ?? {}}
               to={from}
+              inherited={own}
               withPorts={withPorts}
               testId="relation-back-protocols"
               update={(patch) => dispatch({ type: 'relation.update', id: rel.id, patch: { back: relationBackWith(rel.back, patch) } }, { label: 'Protocolos de la vuelta' })}

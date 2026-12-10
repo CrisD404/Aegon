@@ -65,6 +65,7 @@ Una opción que no aplica al tipo se ignora con un aviso. Un nombre repetido no 
 Crea la relación `desde → hasta` (ID `<desde>--<hasta>`).
 
 - `-l, --label <texto>`, `-d, --description <texto>`, `-p, --protocols <a,b>` (cada uno puede llevar sus puertos: `dns:53,ldap:389/636`), `--ports <8080>` (puertos sin protocolo), `--bidirectional`, `--back-label <texto>` y `--back-protocols <a,b>` (lo que va en el otro sentido, de `hasta` hacia `desde`; con cualquiera de los dos queda bidireccional), `--status <estado>`.
+- `--policy <optional|disabled|conditional|denied>` y `--when <texto>`: la política del flujo y su condición o motivo (sin `--policy`, permitido). Un protocolo puede llevar la suya con `=`: `-p snmp:161,ssh:22=denied,syslog:514=disabled`.
 - Si ya existe en sentido contrario, la vuelve bidireccional y lo indicado (`-l`, `-p`) queda como su vuelta, sin tocar la ida. Si ya existe en ese sentido, la completa con lo indicado.
 - Sin `-p`, sugiere protocolos según el destino.
 - Falla con `[not-found]` si un extremo no existe, `[invalid-endpoint]` si es un grupo y `[self-relation]` si los dos extremos son el mismo.

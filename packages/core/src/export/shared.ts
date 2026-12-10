@@ -1,6 +1,6 @@
 import { ancestorsOf, sortedValues, type Model } from '../model/index.ts';
-import type { Element, Id, Relation, View } from '../schema/index.ts';
-import { findBroker, findEngine, findTechnology, relationTechnologyBothWays } from '../catalog/index.ts';
+import type { Element, Id, Policy, Relation, View } from '../schema/index.ts';
+import { POLICY_LABEL, findBroker, findEngine, findTechnology, mostOpenPolicy, relationPolicy, relationTechnologyBothWays } from '../catalog/index.ts';
 import { OpError } from '../ops/index.ts';
 import { levelRank } from '../rules/hierarchy.ts';
 import type { ViewEdge } from '../ops/commands.ts';
@@ -45,12 +45,28 @@ export function protocolsText(relations: readonly Relation[]): string {
   return [...new Set(relations.map((r) => relationTechnologyBothWays(r)).filter(Boolean))].join(', ');
 }
 
+/** Política de una línea que junta relaciones: la más abierta (si alguna pasa, la línea es normal). */
+export function edgePolicy(relations: readonly Relation[]): Policy {
+  return mostOpenPolicy(relations.map((r) => relationPolicy(r)));
+}
+
+/**
+ * Lo que no está simplemente permitido lo dice el texto, porque estos formatos no tienen un trazo
+ * para cada política: `[Denegado] Sin tránsito`, `[Condicional] Administra (solo con ticket)`.
+ */
+export function withPolicy(label: string, relations: readonly Relation[]): string {
+  const policy = edgePolicy(relations);
+  const when = relations.length === 1 ? relations[0]!.when : undefined;
+  const text = [label, when ? `(${when})` : ''].filter(Boolean).join(' ');
+  return policy === 'allowed' ? text : [`[${POLICY_LABEL[policy]}]`, text].filter(Boolean).join(' ');
+}
+
 /** Etiqueta de una relación del lienzo; las implícitas resumen las relaciones que agrupan. */
 export function edgeLabel(edge: ViewEdge): string {
   const labels = [...new Set(edge.relations.map((r) => r.label).filter((l): l is string => !!l))];
-  if (!edge.implied) return labels[0] ?? '';
-  if (labels.length <= 2) return labels.join(' / ');
-  return `${labels.slice(0, 2).join(' / ')} +${labels.length - 2}`;
+  if (!edge.implied) return withPolicy(labels[0] ?? '', edge.relations);
+  if (labels.length <= 2) return withPolicy(labels.join(' / '), edge.relations);
+  return withPolicy(`${labels.slice(0, 2).join(' / ')} +${labels.length - 2}`, edge.relations);
 }
 
 /** Lienzos a exportar: uno (si se pide) o todos, con el lienzo por defecto primero. */

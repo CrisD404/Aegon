@@ -2,7 +2,7 @@ import type { Model } from '../model/index.ts';
 import type { Element, Id, View } from '../schema/index.ts';
 import { OpError } from '../ops/index.ts';
 import { KIND_LABEL, allViewEdges } from '../ops/commands.ts';
-import { aliasMap, deploymentDetails, deploymentTree, edgeLabel, frameView, isExternalDeep, protocolsText, techText, viewsToExport, type DeploymentTreeNode } from './shared.ts';
+import { aliasMap, deploymentDetails, deploymentTree, edgeLabel, edgePolicy, frameView, isExternalDeep, protocolsText, techText, viewsToExport, type DeploymentTreeNode } from './shared.ts';
 import { NODE_TYPE_LABEL, INFRA_TYPE_LABEL } from '../catalog/index.ts';
 
 /**
@@ -83,7 +83,10 @@ export function viewToMermaid(model: Model, view: View, aliases = aliasMap(model
     const label = edgeLabel(edge);
     const protocols = protocolsText(edge.relations);
     const full = [label && text(label), protocols && `[${text(protocols)}]`].filter(Boolean).join('<br/>');
-    const arrow = edge.implied ? (edge.bidirectional ? '<-.->' : '-.->') : edge.bidirectional ? '<-->' : '-->';
+    const policy = edgePolicy(edge.relations);
+    // Denegado termina en cruz; lo implícito, lo opcional y lo deshabilitado van punteados.
+    const dotted = edge.implied || policy === 'optional' || policy === 'disabled';
+    const arrow = policy === 'denied' ? (edge.bidirectional ? 'x--x' : '--x') : dotted ? (edge.bidirectional ? '<-.->' : '-.->') : edge.bidirectional ? '<-->' : '-->';
     lines.push(`  ${a(edge.from)} ${arrow}${full ? `|"${full}"|` : ''} ${a(edge.to)}`);
     if (edge.relations.some((r) => r.status === 'planned')) linkStyles.push(i);
   });

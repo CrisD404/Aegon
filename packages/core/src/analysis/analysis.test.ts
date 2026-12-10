@@ -60,3 +60,37 @@ describe('analyzeModel', () => {
     expect(analysisDiagnostics(a, sampleModel()).some((d) => d.code === 'risk-hotspot')).toBe(true);
   });
 });
+
+describe('política de los flujos en el análisis', () => {
+  it('una denegación no cierra un ciclo ni pide protocolo', () => {
+    const open = analyzeModel(withOps([{ type: 'relation.add', relation: { id: 'db--web', from: 'db', to: 'web' } }]));
+    expect(open.cycles).toHaveLength(1);
+    const denied = analyzeModel(withOps([{ type: 'relation.add', relation: { id: 'db--web', from: 'db', to: 'web', policy: 'denied' } }]));
+    expect(denied.cycles).toEqual([]);
+    expect(denied.missingProtocols.map((m) => m.relation)).not.toContain('db--web');
+    // Deshabilitada tampoco es una dependencia; opcional o condicional, sí.
+    const off = analyzeModel(withOps([{ type: 'relation.add', relation: { id: 'db--web', from: 'db', to: 'web', policy: 'disabled' } }]));
+    expect(off.cycles).toEqual([]);
+    const maybe = analyzeModel(withOps([{ type: 'relation.add', relation: { id: 'db--web', from: 'db', to: 'web', policy: 'optional' } }]));
+    expect(maybe.cycles).toHaveLength(1);
+  });
+
+  it('un protocolo en claro que está denegado no se avisa', () => {
+    const codes = (http: object | null) => {
+      const model = withOps([{ type: 'relation.update', id: 'web--api', patch: { protocols: [{ id: 'https', ports: [443] }, ...(http ? [{ id: 'http', ports: [80], ...http }] : [])] } }]);
+      return analysisDiagnostics(analyzeModel(model), model).filter((d) => d.entity?.id === 'web--api').map((d) => d.code);
+    };
+    expect(codes({})).toContain('plaintext');
+    // Denegado o deshabilitado, por ahí no pasa nada: queda igual que sin declararlo.
+    expect(codes(null)).not.toContain('plaintext');
+    expect(codes({ policy: 'denied' })).toEqual(codes(null));
+    expect(codes({ policy: 'disabled' })).toEqual(codes(null));
+  });
+
+  it('la demo marca flujos opcionales, deshabilitados, condicionales y denegados sin avisos', () => {
+    const model = demoModel();
+    expect(model.relations['vlan-cajeros--vlan-sucursales']).toMatchObject({ policy: 'denied', direction: 'bidirectional' });
+    expect(model.relations['operador--fw-perimetral']).toMatchObject({ policy: 'conditional', when: 'Solo con un cambio aprobado' });
+    expect(analyzeModel(model).summary).toMatchObject({ errors: 0, warnings: 0, cycles: 0 });
+  });
+});

@@ -2100,3 +2100,167 @@ button.c4-node__drill:hover {
 .react-flow[data-lod='far'] .c4-port {
   display: none;
 }
+
+/* Política de un flujo ------------------------------------------------------------------------- */
+/*
+ * Lo permitido se dibuja como siempre. Opcional: trazo fino y punteado corto. Deshabilitado: gris y
+ * apagado. Condicional: normal, con la condición en cursiva. Denegado: rojo, cortado y sin punta
+ * (termina en ⊘). Un protocolo que no sigue la política de su flecha lo dice en su renglón.
+ */
+
+.c4-edge-path[data-policy='optional'] {
+  stroke-width: 1.1;
+  stroke-dasharray: 3 4;
+}
+
+.c4-edge-path[data-policy='disabled'] {
+  stroke: color-mix(in srgb, var(--fg-subtle) 70%, var(--canvas));
+  stroke-dasharray: 2 5;
+}
+
+.c4-edge-path[data-policy='denied'] {
+  stroke: var(--danger);
+  stroke-dasharray: 7 4;
+}
+
+.react-flow__edge.selected .c4-edge-path[data-policy='denied'] {
+  stroke: var(--danger);
+}
+
+.c4-arrow-off {
+  fill: color-mix(in srgb, var(--fg-subtle) 70%, var(--canvas));
+}
+
+.c4-end-denied {
+  fill: var(--canvas);
+  stroke: var(--danger);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+
+.c4-edge-label[data-policy='disabled']:not([data-selected]) {
+  color: var(--fg-subtle);
+  border-style: dashed;
+}
+
+.c4-edge-label[data-policy='disabled']:not([data-selected]) .tech {
+  color: color-mix(in srgb, var(--fg-subtle) 80%, var(--canvas));
+}
+
+.c4-edge-label[data-policy='optional']:not([data-selected]) {
+  border-style: dashed;
+}
+
+.c4-edge-label[data-policy='denied']:not([data-selected]) {
+  border-color: color-mix(in srgb, var(--danger) 55%, var(--line));
+  color: var(--fg);
+}
+
+.c4-edge-label[data-policy='denied'] .tech {
+  color: color-mix(in srgb, var(--danger) 78%, var(--fg));
+}
+
+/* ⊘ delante de lo denegado: la relación entera o un protocolo. */
+.c4-edge-deny {
+  margin-right: 4px;
+  color: var(--danger);
+  font-family: var(--font-sans);
+  font-weight: 700;
+}
+
+/* Condición de un flujo ("Solo en la ventana de mantenimiento"). */
+.c4-edge-when {
+  font-style: italic;
+  color: var(--fg-subtle);
+}
+
+.c4-edge-label .tech[data-policy='denied'] {
+  color: color-mix(in srgb, var(--danger) 78%, var(--fg));
+}
+
+.c4-edge-label .tech[data-policy='disabled'] {
+  color: color-mix(in srgb, var(--fg-subtle) 75%, var(--canvas));
+}
+
+/* La palabra que dice la política del renglón: "deshabilitado", "opcional" o la condición. */
+.c4-edge-note {
+  margin-left: 5px;
+  font-family: var(--font-sans);
+  font-style: italic;
+}
+
+/* Política de los flujos en la leyenda: cómo se dibuja cada una (no filtra, solo explica). */
+.canvas-status__policy {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 24px;
+  padding: 0 8px;
+  color: var(--fg-muted);
+  font-size: 12px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+
+.canvas-status button + .canvas-status__policy {
+  margin-top: 3px;
+  padding-top: 3px;
+  height: 27px;
+  border-top: 1px solid var(--line);
+}
+
+/* Muestra de un trazo según su política (leyendas del lienzo y de la exportación). */
+.policy-line {
+  flex: none;
+  overflow: visible;
+}
+
+.policy-line line {
+  stroke: var(--edge);
+  stroke-width: 1.5;
+}
+
+.policy-line path {
+  fill: var(--edge);
+}
+
+.policy-line[data-network] line {
+  stroke: color-mix(in srgb, var(--edge-network) 75%, var(--edge));
+}
+
+.policy-line[data-network] path {
+  fill: color-mix(in srgb, var(--edge-network) 75%, var(--edge));
+}
+
+.policy-line[data-policy='optional'] line {
+  stroke-width: 1.1;
+  stroke-dasharray: 3 4;
+}
+
+.policy-line[data-policy='disabled'] line {
+  stroke: color-mix(in srgb, var(--fg-subtle) 70%, var(--canvas));
+  stroke-dasharray: 2 5;
+}
+
+.policy-line[data-policy='disabled'] path {
+  fill: color-mix(in srgb, var(--fg-subtle) 70%, var(--canvas));
+}
+
+.policy-line[data-policy='denied'] line {
+  stroke: var(--danger);
+  stroke-dasharray: 7 4;
+}
+
+.policy-line[data-policy='denied'] :is(circle, path) {
+  fill: none;
+  stroke: var(--danger);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+
+.policy-line text {
+  fill: var(--fg-subtle);
+  font-family: var(--font-sans);
+  font-size: 9px;
+  font-style: italic;
+}

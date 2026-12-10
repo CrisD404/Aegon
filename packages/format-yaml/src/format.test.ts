@@ -155,3 +155,27 @@ describe('serialize / parse', () => {
     expect(planWrite(files, serializeWorkspace(next, { previous: files })).deletes).toEqual(['comments/c-pasarela.yaml']);
   });
 });
+
+describe('política de los flujos en el archivo', () => {
+  it('va después de la dirección, y en cada protocolo después de sus puertos', () => {
+    const { model } = applyOp(sampleModel(), {
+      type: 'relation.update',
+      id: 'web--api',
+      patch: { policy: 'conditional', when: 'Solo en la ventana de cambios', protocols: [{ id: 'https', ports: [443] }, { when: 'Se habilita si hace falta', policy: 'disabled', ports: [514], id: 'syslog' }, { policy: 'denied', id: 'ssh' }] },
+    });
+    const files = serializeWorkspace(model);
+    const yaml = files.get('model/relations/web--api.yaml')!;
+    expect(yaml).toContain(
+      ['protocols:', '  - id: https', '    ports: [ 443 ]', '  - id: syslog', '    ports: [ 514 ]', '    policy: disabled', '    when: Se habilita si hace falta', '  - id: ssh', '    policy: denied', 'policy: conditional', 'when: Solo en la ventana de cambios'].join('\n'),
+    );
+    const { model: parsed, diagnostics } = parseWorkspace(files);
+    expect(diagnostics.filter((d) => d.severity === 'error')).toEqual([]);
+    expect(deepEqual(parsed, model)).toBe(true);
+  });
+
+  it('la demo va y vuelve con sus denegaciones', () => {
+    const files = serializeWorkspace(demoModel());
+    expect(files.get('model/relations/vlan-cajeros--vlan-sucursales.yaml')).toContain('direction: bidirectional\npolicy: denied\n');
+    expect(deepEqual(parseWorkspace(files).model, demoModel())).toBe(true);
+  });
+});

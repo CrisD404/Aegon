@@ -1,6 +1,7 @@
 import { forwardRef } from 'react';
 import type { Model, View } from '@aegon/core';
-import type { LegendItem, LegendLine, LegendMark } from './legend.ts';
+import type { LegendItem, LegendLine, LegendMark, LegendPolicy } from './legend.ts';
+import { PolicyLine } from '../ui/PolicyLine.tsx';
 import './export.css';
 
 export type SheetTone = 'light' | 'dark';
@@ -18,7 +19,7 @@ export interface SheetData {
   image: string;
   width: number;
   height: number;
-  legend: { items: LegendItem[]; lines: LegendLine[]; marks: LegendMark[] };
+  legend: { items: LegendItem[]; lines: LegendLine[]; marks: LegendMark[]; policies: LegendPolicy[] };
   exportedAt: Date;
 }
 
@@ -67,7 +68,7 @@ export const ExportSheet = forwardRef<HTMLDivElement, { data: SheetData; options
       </div>
       {options.legend || options.titleBlock ? (
         <footer className="export-sheet__foot">
-          {options.legend && (data.legend.items.length || data.legend.lines.length || data.legend.marks.length) ? (
+          {options.legend && (data.legend.items.length || data.legend.lines.length || data.legend.marks.length || data.legend.policies.length) ? (
             <section className="export-legend" aria-label="Leyenda">
               <div className="export-sheet__label">Leyenda</div>
               <div className="export-legend__grid">
@@ -84,6 +85,15 @@ export const ExportSheet = forwardRef<HTMLDivElement, { data: SheetData; options
                   <div key={line.key} className="export-legend__item">
                     <LineSwatch line={line} />
                     <span>{line.label}</span>
+                  </div>
+                ))}
+                {data.legend.policies.map((p) => (
+                  <div key={p.policy} className="export-legend__item" data-testid={`export-policy-${p.policy}`}>
+                    <PolicyLine policy={p.policy} network={p.network} />
+                    <span>
+                      {p.label}
+                      <small> · {p.hint}</small>
+                    </span>
                   </div>
                 ))}
                 {data.legend.marks.map((mark) => (

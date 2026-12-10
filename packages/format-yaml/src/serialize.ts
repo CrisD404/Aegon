@@ -32,8 +32,9 @@ const ORDER = {
     'containerType', 'role', 'store', 'bus', 'group', 'node', 'infra', 'instance', 'addresses', 'interfaces', 'resource', 'owner',
     'tags', 'links', 'environments', 'finops', 'load', 'properties', 'docs', 'extensions',
   ],
-  relation: ['id', 'from', 'to', 'label', 'description', 'protocols', 'ports', 'direction', 'back', 'calls', 'status', 'tags', 'properties', 'extensions'],
+  relation: ['id', 'from', 'to', 'label', 'description', 'protocols', 'ports', 'direction', 'back', 'policy', 'when', 'calls', 'status', 'tags', 'properties', 'extensions'],
   back: ['label', 'protocols', 'ports'],
+  protocol: ['id', 'ports', 'policy', 'when'],
   view: ['id', 'name', 'level', 'scope', 'environment', 'description', 'nodes', 'edges', 'expanded', 'folded', 'extensions'],
   store: ['engine', 'customEngine', 'customIcon', 'type', 'version', 'managed'],
   bus: ['broker', 'customBroker', 'customIcon', 'type', 'topics'],
@@ -92,8 +93,10 @@ export function canonicalElement(el: Element, environments: readonly string[] = 
 }
 
 export function canonicalRelation(rel: Relation): Record<string, unknown> {
+  const protocols = (list: NonNullable<Relation['protocols']>) => list.map((p) => (typeof p === 'string' ? p : ordered(p, ORDER.protocol)));
   const value: Record<string, unknown> = { ...rel };
-  if (rel.back) value.back = ordered(rel.back, ORDER.back);
+  if (rel.protocols) value.protocols = protocols(rel.protocols);
+  if (rel.back) value.back = ordered({ ...rel.back, ...(rel.back.protocols ? { protocols: protocols(rel.back.protocols) } : {}) }, ORDER.back);
   return ordered(value, ORDER.relation);
 }
 

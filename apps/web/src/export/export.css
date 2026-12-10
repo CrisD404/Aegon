@@ -293,3 +293,41 @@
   color: var(--s-subtle);
   text-align: right;
 }
+
+/* Política de los flujos: en la hoja, con los colores de la hoja (no los del tema de la app). */
+.export-sheet .policy-line line {
+  stroke: var(--s-edge);
+}
+
+.export-sheet .policy-line path {
+  fill: var(--s-edge);
+}
+
+.export-sheet .policy-line[data-network] line {
+  stroke: var(--edge-network);
+}
+
+.export-sheet .policy-line[data-network] path {
+  fill: var(--edge-network);
+}
+
+.export-sheet .policy-line[data-policy='disabled'] line {
+  stroke: color-mix(in srgb, var(--s-subtle) 70%, var(--s-bg));
+}
+
+.export-sheet .policy-line[data-policy='disabled'] path {
+  fill: color-mix(in srgb, var(--s-subtle) 70%, var(--s-bg));
+}
+
+.export-sheet .policy-line[data-policy='denied'] line {
+  stroke: var(--danger);
+}
+
+.export-sheet .policy-line[data-policy='denied'] :is(circle, path) {
+  fill: none;
+  stroke: var(--danger);
+}
+
+.export-sheet .policy-line text {
+  fill: var(--s-subtle);
+}
