@@ -52,6 +52,8 @@ Agrega un elemento y responde con su ID. `kind`: `actor`, `system`, `container`,
 | `--of <id>` · `--replicas <n>` | Qué despliega una `instance` (con `--of` el nombre es opcional) |
 | `--addresses <a,b>` · `--resource <id>` | Direcciones e ID de recurso (`node`, `infra`, `instance`) |
 | `--interface <n:red[:ip[:gw]]>` | Interfaz de red de un `node` o `infra` en otra red (repetible): `eth0:vlan-gestion:10.50.10.5:10.50.10.1` |
+| `--vlan <n>` · `--gateway <ip>` | Una red o subred (`node`): ID de la VLAN (1 a 4094) y puerta de enlace por defecto. El CIDR va en `--addresses` |
+| `--pending <texto>` | Un dato que todavía falta definir ("VLAN ID por confirmar"); repetible. Se ve en el lienzo y lo lista `lint` |
 | `--env <a,b>` | Ambientes donde existe |
 | `--external` | Fuera de la organización (`scope: external`) |
 | `--status <estado>` · `--risk <riesgo>` | `planned` (nuevo), `live`, `changing` (se modifica), `deprecated` (se da de baja), `retired` · `low`, `medium`, `high`, `critical` |
@@ -65,6 +67,7 @@ Una opción que no aplica al tipo se ignora con un aviso. Un nombre repetido no 
 Crea la relación `desde → hasta` (ID `<desde>--<hasta>`).
 
 - `-l, --label <texto>`, `-d, --description <texto>`, `-p, --protocols <a,b>` (cada uno puede llevar sus puertos: `dns:53,ldap:389/636`), `--ports <8080>` (puertos sin protocolo), `--bidirectional`, `--back-label <texto>` y `--back-protocols <a,b>` (lo que va en el otro sentido, de `hasta` hacia `desde`; con cualquiera de los dos queda bidireccional), `--status <estado>`.
+- `--pending <texto>` (repetible): un dato del flujo que todavía falta definir ("Puerto por confirmar").
 - `--policy <optional|disabled|conditional|denied>` y `--when <texto>`: la política del flujo y su condición o motivo (sin `--policy`, permitido). Un protocolo puede llevar la suya con `=`: `-p snmp:161,ssh:22=denied,syslog:514=disabled`.
 - Si ya existe en sentido contrario, la vuelve bidireccional y lo indicado (`-l`, `-p`) queda como su vuelta, sin tocar la ida. Si ya existe en ese sentido, la completa con lo indicado.
 - Sin `-p`, sugiere protocolos según el destino.
@@ -98,12 +101,12 @@ Formato de cada YAML, referencias y reglas C4. Una línea por diagnóstico: `✗
 
 ### `lint`
 
-Lo mismo que `validate` más el análisis: violaciones de estilo C4, huérfanos (elementos sin relaciones), ciclos de dependencias, relaciones sin protocolo (con sugerencias) y hotspots de riesgo.
+Lo mismo que `validate` más el análisis: violaciones de estilo C4, huérfanos (elementos sin relaciones), ciclos de dependencias, relaciones sin protocolo (con sugerencias), hotspots de riesgo y los datos pendientes de definir (`pending`), que no cuentan como avisos.
 
 - Sale con `1` solo si hay errores. `--strict` hace fallar también por avisos, huérfanos y ciclos.
 - `--hotspots <n>`: cuántos hotspots mostrar (10 por defecto).
 
-Con `--json`, los dos traen `ok` y `workspace`. Los diagnósticos (`severity`, `code`, `message`, `file`) vienen en `diagnostics` en `validate` y en `violations` en `lint`, que suma `orphans`, `cycles`, `missingProtocols`, `hotspots` y `summary`.
+Con `--json`, los dos traen `ok` y `workspace`. Los diagnósticos (`severity`, `code`, `message`, `file`) vienen en `diagnostics` en `validate` y en `violations` en `lint`, que suma `orphans`, `cycles`, `missingProtocols`, `hotspots`, `pending` y `summary`.
 
 ### `simulate <pedidos-por-segundo>`
 

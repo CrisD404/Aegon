@@ -644,3 +644,30 @@ describe('notas de un lienzo por MCP', () => {
     expect(notThere.text).toContain('no está en el lienzo');
   });
 });
+
+describe('datos de red y pendientes por MCP', () => {
+  it('add_element, connect y update_element los escriben; analyze los lista', async () => {
+    await mcp.call('update_workspace', { patch: { environments: [{ id: 'prod', name: 'Producción' }] } });
+    const net = (await mcp.call('add_element', { kind: 'node', name: 'VLAN de servidores', nodeType: 'subnet', addresses: ['10.60.10.0/24'], vlan: 210, gateway: '10.60.10.1', pending: ['Confirmar el rango con Redes'] })).json;
+    expect(net.element).toMatchObject({ node: { type: 'subnet', vlan: 210, gateway: '10.60.10.1' }, pending: ['Confirmar el rango con Redes'] });
+    const host = (await mcp.call('add_element', { kind: 'node', name: 'Servidor de respaldo', nodeType: 'server', interfaces: [{ network: 'vlan-de-servidores', pending: ['IP por asignar'] }] })).json;
+    expect(host.element.interfaces).toEqual([{ name: 'eth0', network: 'vlan-de-servidores', pending: ['IP por asignar'] }]);
+    const rel = (await mcp.call('connect', { from: 'web', to: 'api', pending: ['Puerto por confirmar'] })).json;
+    expect(rel.relation.pending).toEqual(['Puerto por confirmar']);
+
+    const analysis = (await mcp.call('analyze', {})).json;
+    expect(analysis.summary.pending).toBe(3);
+    expect(analysis.pending.map((p: { name: string; text: string }) => `${p.name}: ${p.text}`)).toEqual([
+      'Servidor de respaldo · eth0: IP por asignar',
+      'VLAN de servidores: Confirmar el rango con Redes',
+      'Web → API: Puerto por confirmar',
+    ]);
+
+    // Al definirlo, el pendiente se quita.
+    const done = (await mcp.call('update_element', { id: 'vlan-de-servidores', patch: { pending: null } })).json;
+    expect(done.element.pending).toBeUndefined();
+    expect((await mcp.call('analyze', {})).json.summary.pending).toBe(2);
+    const bad = await mcp.call('add_element', { kind: 'node', name: 'Mala', nodeType: 'subnet', vlan: 5000 });
+    expect(bad.isError).toBe(true);
+  });
+});

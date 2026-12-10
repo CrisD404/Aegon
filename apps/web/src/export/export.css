@@ -331,3 +331,17 @@
 .export-sheet .policy-line text {
   fill: var(--s-subtle);
 }
+
+/* Dato pendiente: la misma marca ámbar con reloj que lleva el lienzo. */
+.export-pending {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 14px;
+  box-sizing: border-box;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--warn) 50%, var(--s-line));
+  background: color-mix(in srgb, var(--warn) 15%, var(--s-node));
+  color: color-mix(in srgb, var(--warn) 62%, var(--s-fg));
+}

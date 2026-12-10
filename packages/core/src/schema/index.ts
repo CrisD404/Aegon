@@ -69,6 +69,12 @@ export const FinOps = z.object({
 });
 export type FinOps = z.infer<typeof FinOps>;
 
+/**
+ * Datos que todavía no están definidos (`VLAN ID por confirmar`, `IP por asignar`): se ven en el
+ * lienzo y se listan aparte, para no perderlos ni inventarlos.
+ */
+const Pending = z.array(z.string().min(1));
+
 const baseElement = {
   id: Id,
   name: z.string().min(1),
@@ -84,6 +90,8 @@ const baseElement = {
   scope: Scope.optional(),
   /** Por defecto `live`. */
   status: Status.optional(),
+  /** Datos de este elemento que todavía faltan definir. */
+  pending: Pending.optional(),
   tags: z.array(z.string()).optional(),
   links: z.array(Link).optional(),
   owner: z.string().optional(),
@@ -279,6 +287,10 @@ export const NodeDetails = z.object({
   size: z.string().optional(),
   /** Cantidad de nodos iguales (C4: "x N"). */
   instances: z.number().int().positive().optional(),
+  /** Red o subred: ID de la VLAN (802.1Q). El CIDR va en `addresses`. */
+  vlan: z.number().int().min(1).max(4094).optional(),
+  /** Red o subred: su puerta de enlace por defecto. */
+  gateway: z.string().min(1).optional(),
 });
 export type NodeDetails = z.infer<typeof NodeDetails>;
 
@@ -295,6 +307,8 @@ export const NetworkInterface = z.object({
   address: z.string().min(1).optional(),
   /** Puerta de enlace por la que sale. Sin el campo, la interfaz solo ve su red (tráfico lateral). */
   gateway: z.string().min(1).optional(),
+  /** Datos de la interfaz que todavía faltan definir (`IP por asignar`). */
+  pending: Pending.optional(),
 });
 export type NetworkInterface = z.infer<typeof NetworkInterface>;
 
@@ -455,6 +469,8 @@ export const Relation = z.object({
   /** Condición o motivo de la política, en una frase ("Solo en la ventana de mantenimiento"). */
   when: z.string().min(1).optional(),
   status: Status.optional(),
+  /** Datos del flujo que todavía faltan definir (`Puerto por confirmar`). */
+  pending: Pending.optional(),
   tags: z.array(z.string()).optional(),
   properties: Properties.optional(),
   extensions: Extensions.optional(),

@@ -127,7 +127,7 @@ En Claude Desktop, Cursor u otro cliente MCP la configuración es la misma (`com
 | `add_comment` | Comentario en un lienzo; con `element` queda anclado (sin `view`, va al lienzo donde el elemento está con sus hermanos) y sin `x`/`y` se ubica solo |
 | `reply_comment` / `resolve_comment` / `delete_comment` | Responder, resolver (o reabrir con `resolved: false`) y borrar |
 | `validate` | Sintaxis, esquema, referencias y reglas C4 (`ok: false` si hay errores) |
-| `analyze` | Huérfanos, ciclos de dependencias, violaciones C4, relaciones sin protocolo y hotspots de riesgo |
+| `analyze` | Huérfanos, ciclos de dependencias, violaciones C4, relaciones sin protocolo, hotspots de riesgo y los datos marcados como pendientes (`pending`) |
 | `simulate` | Simulación de carga: uso de cada parte con un tráfico dado, qué se satura, a quién frena y hasta cuánto aguanta (es un modelo: marca las capacidades supuestas) |
 | `export` | Mermaid, C4-PlantUML, Structurizr DSL o JSON |
 
@@ -280,7 +280,7 @@ Los elementos y lienzos se indican por ID o por nombre.
 |---|---|
 | `aegon init [carpeta] [--name] [--demo]` | Crea un workspace vacío o el de ejemplo (respeta los archivos que ya haya en la carpeta) |
 | `aegon validate [--strict] [--info]` | Valida formato, referencias y reglas C4. Sale con 1 si hay errores (o avisos con `--strict`) |
-| `aegon lint [--strict] [--hotspots n]` | Validación + análisis: huérfanos, ciclos, violaciones C4, relaciones sin protocolo, hotspots |
+| `aegon lint [--strict] [--hotspots n]` | Validación + análisis: huérfanos, ciclos, violaciones C4, relaciones sin protocolo, hotspots y datos pendientes |
 | `aegon add <kind> <nombre> [--parent] [--view] …` | Agrega un elemento (`aegon add --help` lista todas las opciones) |
 | `aegon connect <desde> <hasta> [--label] [--protocols a,b]` | Conecta dos elementos (una relación por par) |
 | `aegon layout <lienzo> [--ids a,b]` | Ordena un lienzo automáticamente |

@@ -50,8 +50,16 @@ desde los esquemas zod de `@aegon/core`).
 | `instance` | despliegue | `node` | `instance: { of, replicas }`, `addresses`, `resource` |
 
 Campos comunes: `name`, `description`, `docs` (Markdown), `groups`, `scope` (`internal` por
-defecto, `external`), `status`, `tags`, `owner`, `links`, `properties`, `extensions`. `risk` aplica
-a todo menos actores y grupos.
+defecto, `external`), `status`, `pending`, `tags`, `owner`, `links`, `properties`, `extensions`.
+`risk` aplica a todo menos actores y grupos.
+
+**Datos pendientes.** `pending` es la lista de datos que todavía no están definidos, cada uno en una
+frase: `pending: [ VLAN ID por confirmar, Dueño de la red ]`. Lo llevan los elementos, las
+relaciones y las interfaces de red. Lo que no se sabe **se marca, no se inventa**: el lienzo lo
+muestra en ámbar con un reloj (en la tarjeta o el marco, en el puerto de la interfaz o en la
+etiqueta de la flecha), la exportación lo explica en la leyenda, y el panel Salud, `aegon lint` y
+`analyze` listan todos los pendientes del modelo. No es un aviso ni un error: al definir el dato,
+se quita el texto.
 
 `status` dice qué pasa con el elemento (o la relación) y es lo que el lienzo pinta como nuevo o
 modificado:
@@ -273,7 +281,11 @@ Un lienzo `level: deployment` muestra dónde corre el software en **un ambiente*
 Es el diagrama de despliegue de C4:
 
 - **Nodos** (`kind: node`): lo que aloja software. Su marco muestra el nombre, el tipo, sus
-  direcciones y, si tiene, la `description` (hasta dos renglones). `node.type` es `datacenter`, `cloud` (nube o
+  direcciones y, si tiene, la `description` (hasta dos renglones).
+- **Datos de una red.** En un nodo `network` o `subnet`, el CIDR va en `addresses` y `node` lleva
+  `vlan` (el ID de la VLAN, de 1 a 4094) y `gateway` (su puerta de enlace por defecto):
+  `node: { type: subnet, vlan: 110, gateway: 10.50.10.1 }`. El marco dice `Subred · VLAN 110` y
+  `10.50.10.0/24 · gw 10.50.10.1`. `node.type` es `datacenter`, `cloud` (nube o
   cuenta), `region`, `zone`, `network` (VPC/VNet), `subnet`, `cluster`, `namespace`, `server`, `vm`,
   `runtime`, `device` u `other`. Se anidan con `parent` y se dibujan como marcos.
 - **Infraestructura** (`kind: infra`): por donde pasa el tráfico. `infra.type` es `firewall`,
@@ -329,7 +341,10 @@ interfaces:
 - `name` es el de la interfaz (`eth0`, `ens192`, `port1`) y `network`, el nodo red o subred al que
   está conectada. `address` es su IP en esa red.
 - `gateway` va solo en la interfaz por la que el equipo sale a otras redes. Sin él, esa interfaz
-  solo ve su red (tráfico lateral).
+  solo ve su red (tráfico lateral). Si es la puerta de enlace de la red (`node.gateway`) y la red
+  está en el lienzo, el puerto dice solo `→ gw`: la dirección ya está en el marco de la red.
+- `pending` marca lo que falta de la interfaz (`pending: [ IP por asignar ]`): el puerto lo muestra
+  en ámbar en lugar del dato.
 - En el lienzo cada interfaz es un **puerto**: una píldora con su nombre y su IP enchufada al borde
   del marco de la red, del lado del equipo, y un cable fino hasta él. No es una relación: no lleva
   punta ni protocolo. Si el equipo ya está dentro de esa red, o la red no está en el lienzo, el
@@ -383,12 +398,16 @@ nivel, el ambiente y el sistema.
   - Interfaces de red: una IP o una puerta de enlace fuera del CIDR de su red, más de una interfaz
     con puerta de enlace, dos con el mismo nombre, o una red que no existe en los ambientes del
     equipo. Una interfaz en una red que no existe o que no es un nodo es un error.
+  - Datos de una red: una puerta de enlace (`node.gateway`) fuera del CIDR de la red
+    (`network-gateway-outside`).
   - Política de los flujos: un flujo abierto entre dos cosas que están dentro de dos redes (o
     nodos) cuyo tránsito está denegado, para todo o para ese protocolo o puerto
     (`denied-transit`), y un flujo `conditional` que no dice cuándo vale (`conditional-without-when`).
   - Una nota anclada a un elemento que su lienzo no ubica (`note-anchor-missing`).
   - Elementos que no están en ningún lienzo.
 - `aegon lint` y `analyze` suman:
+  - Los datos pendientes (`pending`) de elementos, interfaces y relaciones, en una lista aparte.
+    No cuentan como avisos.
   - Tráfico sin cifrar (HTTP o puerto 80).
   - Contenedores sin instancia en un ambiente que tiene lienzo de despliegue.
   - Réplica única: algo propio de riesgo alto o crítico que en producción corre con una sola

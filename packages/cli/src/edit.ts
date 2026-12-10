@@ -140,6 +140,10 @@ export interface AddElementInput {
   size?: string;
   /** node: cantidad de nodos iguales. */
   instances?: number;
+  /** node (red o subred): ID de la VLAN, de 1 a 4094. */
+  vlan?: number;
+  /** node (red o subred): puerta de enlace por defecto. */
+  gateway?: string;
   /** infra: tipo (firewall, load-balancer, dns, ingress, egress…). */
   infraType?: string;
   /** instance: elemento que despliega (container, store, bus o system). */
@@ -151,7 +155,9 @@ export interface AddElementInput {
   /** node/infra/instance: ID del recurso en el proveedor. */
   resource?: string;
   /** node/infra: interfaces de red, una por red (la red, por ID o nombre; sin `name` sigue la serie eth0, eth1…). */
-  interfaces?: { name?: string; network: string; address?: string; gateway?: string }[];
+  interfaces?: { name?: string; network: string; address?: string; gateway?: string; pending?: string[] }[];
+  /** Datos que todavía faltan definir (`VLAN ID por confirmar`). */
+  pending?: string[];
   /** Ambientes donde existe (IDs del workspace). */
   environments?: string[];
   external?: boolean;
@@ -185,6 +191,7 @@ export function planAddElement(model: Model, input: AddElementInput): AddElement
   if (input.owner) fields.owner = input.owner;
   if (input.tags?.length) fields.tags = input.tags;
   if (input.status) fields.status = input.status;
+  if (input.pending?.length) fields.pending = cleanPending(input.pending);
   if (input.external) fields.scope = 'external';
   if (input.parent) fields.parent = resolveRef(elements, input.parent, 'elemento').id;
   if (input.groups?.length) fields.groups = input.groups.map((g) => resolveRef(elements, g, 'grupo').id);
@@ -252,11 +259,17 @@ export function planAddElement(model: Model, input: AddElementInput): AddElement
     if (input.account) node.account = input.account;
     if (input.size) node.size = input.size;
     if (input.instances) node.instances = input.instances;
+    if (input.vlan !== undefined) {
+      if (!Number.isInteger(input.vlan) || input.vlan < 1 || input.vlan > 4094) throw new WorkspaceError('invalid-field', `VLAN inválida "${input.vlan}": es un número de 1 a 4094`);
+      node.vlan = input.vlan;
+    }
+    if (input.gateway) node.gateway = input.gateway;
     fields.node = node;
   } else if (input.provider) warnings.push('"provider" solo aplica a un grupo o a un nodo de despliegue: se ignora');
   if (kind !== 'node' && (input.nodeType || input.account || input.size || input.instances)) {
     warnings.push('"nodeType", "account", "size" e "instances" solo aplican a un nodo de despliegue: se ignoran');
   }
+  if (kind !== 'node' && (input.vlan !== undefined || input.gateway)) warnings.push('"vlan" y "gateway" solo aplican a un nodo de despliegue (una red o subred): se ignoran');
   if (kind === 'infra') {
     const type = (input.infraType ?? 'other').toLowerCase();
     if (!(INFRA_TYPES as readonly string[]).includes(type)) {
@@ -290,7 +303,7 @@ export function planAddElement(model: Model, input: AddElementInput): AddElement
       for (const i of input.interfaces) {
         const network = resolveRef(elements, i.network, 'red');
         if (network.kind !== 'node') throw new WorkspaceError('invalid-field', `Una interfaz se conecta a una red (un nodo de despliegue); "${network.name}" es un ${network.kind}`);
-        interfaces.push({ name: i.name?.trim() || nextInterfaceName(interfaces), network: network.id, ...(i.address ? { address: i.address } : {}), ...(i.gateway ? { gateway: i.gateway } : {}) });
+        interfaces.push({ name: i.name?.trim() || nextInterfaceName(interfaces), network: network.id, ...(i.address ? { address: i.address } : {}), ...(i.gateway ? { gateway: i.gateway } : {}), ...(i.pending?.length ? { pending: cleanPending(i.pending) } : {}) });
       }
       fields.interfaces = interfaces;
     } else warnings.push('"interfaces" solo aplica a un nodo o a infraestructura (node, infra): se ignoran');
@@ -314,6 +327,9 @@ export function planAddElement(model: Model, input: AddElementInput): AddElement
   return { op, id: created.id, element, view: view.id, position, warnings };
 }
 
+/** Pendientes sin vacíos ni repetidos. */
+const cleanPending = (items: readonly string[]) => [...new Set(items.map((t) => t.trim()).filter(Boolean))];
+
 export interface ConnectInput {
   from: string;
   to: string;
@@ -331,6 +347,8 @@ export interface ConnectInput {
   back?: { label?: string; protocols?: (string | ProtocolUse)[] };
   status?: Status;
   tags?: string[];
+  /** Datos del flujo que todavía faltan definir (`Puerto por confirmar`). */
+  pending?: string[];
 }
 
 export interface ConnectPlan {
@@ -400,6 +418,7 @@ export function planConnect(model: Model, input: ConnectInput): ConnectPlan {
   if (input.when) fields.when = input.when;
   if (input.status) fields.status = input.status;
   if (input.tags?.length) fields.tags = input.tags;
+  if (input.pending?.length) fields.pending = cleanPending(input.pending);
   // Lo que va en el otro sentido: declararlo ya dice que la relación es de ida y vuelta.
   const returning: { label?: string; protocols?: (string | ProtocolUse)[] } = {};
   if (input.back?.label) returning.label = input.back.label;

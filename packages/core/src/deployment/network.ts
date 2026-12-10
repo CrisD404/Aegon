@@ -92,9 +92,26 @@ export function interfaceToward(model: Model, owner: Id, peer: Id): number | nul
 }
 
 /** Avisos sobre las interfaces de red: redes que no existen, direcciones fuera de su red y rutas dudosas. */
+/** Puerta de enlace por defecto de una red (`node.gateway`). */
+export function networkGateway(el: Element | undefined): string | undefined {
+  return el?.kind === 'node' ? el.node.gateway : undefined;
+}
+
 export function interfaceDiagnostics(model: Model): Diagnostic[] {
   const out: Diagnostic[] = [];
   for (const el of sortedValues(model.elements)) {
+    // La puerta de enlace de una red tiene que ser una dirección de la red.
+    const own = networkGateway(el);
+    const ownIp = own ? parseIpv4(own) : null;
+    const ownCidrs = networkCidrs(el);
+    if (ownIp !== null && ownCidrs.length && !ownCidrs.some((c) => ipInCidr(ownIp, c))) {
+      out.push({
+        severity: 'warning',
+        code: 'network-gateway-outside',
+        message: `La puerta de enlace de "${el.name}" (${own}) está fuera de su red (${(el.kind === 'node' ? (el.addresses ?? []) : []).filter((a) => parseCidr(a)).join(', ')})`,
+        entity: { type: 'element', id: el.id },
+      });
+    }
     const interfaces = interfacesOf(el);
     if (!interfaces.length) continue;
     const entity = { type: 'element' as const, id: el.id };

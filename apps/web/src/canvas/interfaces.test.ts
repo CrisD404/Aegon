@@ -3,8 +3,9 @@ import { applyOp, sizeOf, type Model, type Op, type View } from '@aegon/core';
 import { demoModel } from '../lib/demo.ts';
 import { deriveEdges } from './derive.ts';
 import type { Rect } from './edges/geometry.ts';
-import { frameTitleRect } from './frames.ts';
-import { PORT_H, edgePort, hasPorts, layoutPorts, portText } from './interfaces.ts';
+import { deploymentCaption, frameTitleRect } from './frames.ts';
+import { legendFor } from '../export/legend.ts';
+import { PORT_H, edgePort, hasPorts, layoutPorts, portPending, portText } from './interfaces.ts';
 
 const VIEW = 'datacenter-red-prod';
 const none = new Set<string>();
@@ -56,6 +57,12 @@ describe('puertos de red en el lienzo', () => {
   it('dice el nombre, la IP y por dónde sale', () => {
     expect(portText({ name: 'eth0', network: 'vlan-gestion', address: '10.50.10.5', gateway: '10.50.10.1' })).toBe('eth0 · 10.50.10.5 → gw 10.50.10.1');
     expect(portText({ name: 'eth2', network: 'vlan-sucursales' })).toBe('eth2');
+    // La puerta de enlace que ya muestra su red no se repite; otra distinta, sí.
+    expect(portText({ name: 'eth0', network: 'vlan-gestion', address: '10.50.10.5', gateway: '10.50.10.1' }, undefined, '10.50.10.1')).toBe('eth0 · 10.50.10.5 → gw');
+    expect(portText({ name: 'eth0', network: 'vlan-gestion', address: '10.50.10.5', gateway: '10.50.10.254' }, undefined, '10.50.10.1')).toBe('eth0 · 10.50.10.5 → gw 10.50.10.254');
+    // Lo que falta definir va en el puerto, recortado.
+    expect(portText({ name: 'eth2', network: 'vlan-sucursales', pending: ['IP por asignar'] })).toBe('eth2 · IP por asignar');
+    expect(portPending({ name: 'eth2', network: 'vlan-sucursales', pending: ['Confirmar con Redes la IP definitiva del equipo', 'Otro'] })).toBe('Confirmar con Redes la IP…');
     expect(portText({ name: 'eth1', network: 'vlan-cajeros', address: '10.50.20.5' }, 'VLAN de cajeros')).toBe('eth1 · 10.50.20.5 · VLAN de cajeros');
   });
 
@@ -114,5 +121,38 @@ describe('flechas que terminan en un puerto', () => {
     // El lienzo de producción no tiene interfaces: ninguna flecha cambia.
     const prod = deriveEdges(model, model.views['home-banking-despliegue-prod']!, none, none, none);
     expect(prod.some((e) => e.data!.fromPort || e.data!.toPort)).toBe(false);
+  });
+});
+
+describe('datos de red y pendientes en el lienzo', () => {
+  const model = demoModel();
+  const view = model.views[VIEW]!;
+  const ports = layoutPorts(model, view, rectsOf(model, view));
+  const port = (key: string) => ports.find((p) => p.key === key)!;
+
+  it('el puerto dice solo "gw" cuando sale por la puerta de enlace de su red, y lleva su pendiente', () => {
+    expect(port('sonda-monitoreo#0')).toMatchObject({ gateway: 'gw' });
+    expect(port('sonda-monitoreo#1').gateway).toBeUndefined();
+    expect(port('sonda-monitoreo#2')).toMatchObject({ pending: 'IP por asignar' });
+    // Con el pendiente, el puerto es más ancho que su texto: lleva el reloj.
+    expect(port('sonda-monitoreo#2').rect.w).toBeGreaterThan(port('sonda-monitoreo#1').rect.w);
+  });
+
+  it('los tres cables siguen saliendo derechos', () => {
+    for (const p of ports.filter((q) => q.cable)) expect(Math.abs(p.cable!.from.x - p.cable!.to.x)).toBeLessThan(1);
+  });
+
+  it('el marco de una red dice su VLAN y su puerta de enlace, y lo que le falta', () => {
+    expect(deploymentCaption(model.elements['vlan-gestion'] as never)).toEqual({ caption: 'Subred · VLAN 110', ids: '10.50.10.0/24 · gw 10.50.10.1' });
+    expect(deploymentCaption(model.elements['vlan-sucursales'] as never)).toEqual({ caption: 'Subred', ids: '10.50.30.0/24 · gw 10.50.30.1' });
+    const frame = rectsOf(model, view).get('vlan-sucursales')!;
+    const withPending = frameTitleRect(model.elements['vlan-sucursales']!, frame);
+    const { pending: _pending, ...plain } = model.elements['vlan-sucursales']!;
+    expect(withPending.h).toBe(frameTitleRect(plain as never, frame).h + 21);
+  });
+
+  it('la leyenda de la exportación explica la marca solo si el lienzo tiene algún pendiente', () => {
+    expect(legendFor(model, view).pending).toBe(true);
+    expect(legendFor(model, model.views.landscape!).pending).toBe(false);
   });
 });

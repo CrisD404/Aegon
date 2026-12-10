@@ -178,9 +178,11 @@ export function deploymentDetails(el: Element): string {
   if (el.kind === 'node') {
     if (el.node.size) parts.push(el.node.size);
     if (el.node.instances && el.node.instances > 1) parts.push(`x${el.node.instances}`);
+    if (el.node.vlan) parts.push(`VLAN ${el.node.vlan}`);
   }
   if (el.kind === 'instance' && el.instance.replicas && el.instance.replicas > 1) parts.push(`x${el.instance.replicas}`);
   if ('addresses' in el && el.addresses?.length) parts.push(el.addresses.join(', '));
+  if (el.kind === 'node' && el.node.gateway) parts.push(`gw ${el.node.gateway}`);
   if ('resource' in el && el.resource) parts.push(el.resource);
   return parts.join(' · ');
 }

@@ -43,7 +43,7 @@ attachments/                 # adjuntos que Aegon conserva tal cual
 | \`store\` | 1–3 | system o container | \`store: { engine, type, version, managed }\` (\`engine: other\` + \`customEngine\`), \`risk\` |
 | \`bus\` | 1–3 | system | \`bus: { broker, type, topics }\` (kafka, rabbitmq, sqs…; \`broker: other\` + \`customBroker\`), \`risk\` |
 | \`group\` | 1–3 | group | \`group: { provider: aws\\|gcp\\|azure\\|onprem\\|network\\|platform\\|other, region, account, cidr }\` |
-| \`node\` | despliegue | node | \`node: { type, provider, region, account, size, instances }\`, \`technology\`, \`addresses\`, \`interfaces\`, \`resource\` |
+| \`node\` | despliegue | node | \`node: { type, provider, region, account, size, instances, vlan, gateway }\`, \`technology\`, \`addresses\`, \`interfaces\`, \`resource\` |
 | \`infra\` | despliegue | node | \`infra: { type }\` (firewall, load-balancer, dns, gateway, ingress, egress, nat, vpn, link, security-group, waf, cdn, proxy, router, other), \`technology\`, \`addresses\`, \`interfaces\`, \`resource\` |
 | \`instance\` | despliegue | node | \`instance: { of, replicas }\` (\`of\`: el container, store, bus o system que despliega), \`addresses\`, \`resource\` |
 
@@ -98,6 +98,11 @@ Dónde y cómo corre el software en cada ambiente (C4 deployment):
   sus instancias, salvo que el lienzo ya muestre un camino de red explícito entre ellas.
 - \`addresses\`: IPs, CIDRs, hostnames o URLs (\`10.20.30.85\`, \`banca-qa.apps.ocp.example:8080\`).
   \`resource\`: ID del recurso en el proveedor (\`vpc-0a1b…\`, \`i-0123…\`, un ARN).
+- **Datos de una red**: en un nodo \`network\` o \`subnet\`, el CIDR va en \`addresses\` y \`node\` lleva
+  \`vlan\` (1 a 4094) y \`gateway\`: \`node: { type: subnet, vlan: 110, gateway: 10.50.10.1 }\`.
+- **Lo que no se sabe se marca, no se inventa**: \`pending: [ VLAN ID por confirmar ]\` en un elemento,
+  una relación o una interfaz. Aegon lo muestra en el lienzo y lo lista en \`lint\`. Al definir el
+  dato, quitá el texto.
 - \`interfaces\` (en \`node\` e \`infra\`): un equipo que está en varias redes lleva una interfaz por red,
   \`{ name: eth1, network: <nodo red o subred>, address, gateway }\`. \`gateway\` va solo en la interfaz
   por la que sale; sin él, esa interfaz solo ve su red. No la modeles como un elemento aparte unido

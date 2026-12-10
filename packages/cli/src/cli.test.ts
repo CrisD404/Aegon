@@ -599,3 +599,38 @@ describe('aegon note', () => {
     expect((await modelOnDisk(dir)).views.landscape!.notes).toBeUndefined();
   });
 });
+
+describe('datos de red y pendientes por CLI', () => {
+  it('add crea una subred con VLAN, puerta de enlace y lo que falta definir', async () => {
+    const dir = tempWorkspace(demoModel());
+    const r = await cli(dir, 'add', 'node', 'VLAN de respaldo', '--node-type', 'subnet', '--parent', 'dc-central', '--addresses', '10.50.40.0/24', '--vlan', '140', '--gateway', '10.50.40.1', '--pending', 'Confirmar el rango con Redes', '--pending', 'Dueño de la red', '--env', 'prod');
+    expect(r.code).toBe(0);
+    expect((await modelOnDisk(dir)).elements['vlan-de-respaldo']).toMatchObject({
+      node: { type: 'subnet', vlan: 140, gateway: '10.50.40.1' },
+      addresses: ['10.50.40.0/24'],
+      pending: ['Confirmar el rango con Redes', 'Dueño de la red'],
+    });
+    const bad = await cli(dir, 'add', 'node', 'Otra', '--node-type', 'subnet', '--vlan', '5000');
+    expect(bad.code).not.toBe(0);
+    expect(bad.err).toContain('1 a 4094');
+    // En algo que no es un nodo, se ignoran con un aviso.
+    const ignored = await cli(dir, 'add', 'infra', 'Balanceador', '--infra-type', 'load-balancer', '--vlan', '10');
+    expect(ignored.code).toBe(0);
+    expect(ignored.err).toContain('"vlan" y "gateway"');
+  });
+
+  it('connect marca lo que falta del flujo y lint lista todos los pendientes', async () => {
+    const dir = tempWorkspace(demoModel());
+    expect((await cli(dir, 'connect', 'consola-monitoreo', 'fw-perimetral', '-l', 'Lee los registros', '-p', 'syslog', '--pending', 'Puerto por confirmar')).code).toBe(0);
+    expect((await modelOnDisk(dir)).relations['consola-monitoreo--fw-perimetral']).toMatchObject({ pending: ['Puerto por confirmar'] });
+    const lint = await cli(dir, 'lint');
+    expect(lint.code).toBe(0);
+    expect(lint.out).toContain('Pendientes de definir');
+    expect(lint.out).toContain('◷ VLAN de sucursales: VLAN ID por confirmar (vlan-sucursales)');
+    expect(lint.out).toContain('◷ Sonda de monitoreo · eth2: IP por asignar (sonda-monitoreo)');
+    expect(lint.out).toContain('◷ Consola de monitoreo → Firewall perimetral: Puerto por confirmar (consola-monitoreo--fw-perimetral)');
+    expect(lint.out).toContain('pendientes 4');
+    // Un pendiente no es un aviso: --strict no falla por eso.
+    expect(JSON.parse((await cli(dir, 'lint', '--json')).out).pending).toHaveLength(4);
+  });
+});

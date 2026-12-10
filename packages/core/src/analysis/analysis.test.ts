@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { applyOps, type Op } from '../ops/index.ts';
 import { demoModel } from '../demo.ts';
 import { sampleModel } from '../test-fixtures.ts';
-import { analysisDiagnostics, analyzeModel } from './index.ts';
+import { analysisDiagnostics, analyzeModel, findPending } from './index.ts';
+import { pendingText } from '../model/index.ts';
+import { edgeLabelBlockSize, edgeLabelParts } from '../layout/elk.ts';
 
 const withOps = (ops: Op[]) => applyOps(sampleModel(), ops).model;
 
@@ -92,5 +94,46 @@ describe('política de los flujos en el análisis', () => {
     expect(model.relations['vlan-cajeros--vlan-sucursales']).toMatchObject({ policy: 'denied', direction: 'bidirectional' });
     expect(model.relations['operador--fw-perimetral']).toMatchObject({ policy: 'conditional', when: 'Solo con un cambio aprobado' });
     expect(analyzeModel(model).summary).toMatchObject({ errors: 0, warnings: 0, cycles: 0 });
+  });
+});
+
+describe('datos pendientes', () => {
+  it('lista lo que falta de elementos, interfaces y relaciones, sin contarlo como aviso', () => {
+    const model = demoModel();
+    const a = analyzeModel(model);
+    expect(a.pending).toEqual([
+      { entity: { type: 'element', id: 'sonda-monitoreo' }, name: 'Sonda de monitoreo · eth2', interface: 'eth2', text: 'IP por asignar' },
+      { entity: { type: 'element', id: 'vlan-sucursales' }, name: 'VLAN de sucursales', text: 'VLAN ID por confirmar' },
+      { entity: { type: 'relation', id: 'sonda-monitoreo--enlace-sucursales' }, name: 'Sonda de monitoreo → Enlace con sucursales', text: 'Confirmar si se mide por ICMP' },
+    ]);
+    expect(a.summary).toMatchObject({ pending: 3, errors: 0, warnings: 0 });
+    expect(findPending(model)).toEqual(a.pending);
+    const infos = analysisDiagnostics(a, model).filter((d) => d.code === 'pending');
+    expect(infos).toHaveLength(3);
+    expect(infos[1]).toMatchObject({ severity: 'info', message: 'Pendiente en VLAN de sucursales: VLAN ID por confirmar', entity: { type: 'element', id: 'vlan-sucursales' } });
+  });
+
+  it('un elemento puede tener varios y se quitan al definirlos', () => {
+    const model = withOps([{ type: 'element.update', id: 'api', patch: { pending: ['Puerto de administración', 'Dueño del servicio'] } }]);
+    expect(findPending(model).map((p) => p.text)).toEqual(['Puerto de administración', 'Dueño del servicio']);
+    expect(pendingText(model.elements.api!.pending)).toBe('Puerto de administración +1');
+    expect(pendingText(undefined)).toBe('');
+    const done = applyOps(model, [{ type: 'element.update', id: 'api', patch: { pending: null } }]).model;
+    expect(findPending(done)).toEqual([]);
+    expect('pending' in done.elements.api!).toBe(false);
+    expect(analyzeModel(sampleModel()).summary.pending).toBe(0);
+  });
+
+  it('la etiqueta de la flecha lo dice en un renglón propio', () => {
+    const model = demoModel();
+    const rel = model.relations['sonda-monitoreo--enlace-sucursales']!;
+    const parts = edgeLabelParts({ relations: [rel], implied: false });
+    expect(parts).toMatchObject({ label: 'Mide el enlace', pending: 'Confirmar si se mide por ICMP' });
+    const { pending: _pending, ...plain } = parts;
+    expect(edgeLabelBlockSize(parts)!.height).toBeGreaterThan(edgeLabelBlockSize(plain)!.height);
+    expect(edgeLabelBlockSize(parts)!.width).toBeGreaterThan(edgeLabelBlockSize(plain)!.width);
+    // Agrupada con otras, la flecha no es de una relación sola: no lo lleva.
+    expect(edgeLabelParts({ relations: [rel, model.relations['fw-perimetral--sonda-monitoreo']!], implied: true }).pending).toBeUndefined();
+    expect(edgeLabelBlockSize({ tech: '', techLines: [], pending: 'Puerto por confirmar' })).not.toBeNull();
   });
 });

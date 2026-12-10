@@ -4,7 +4,7 @@ import type { Model } from '../model/index.ts';
 import { applyOp, type Op } from '../ops/index.ts';
 import { validateModel } from '../rules/index.ts';
 import { copyDeploymentOp } from './plan.ts';
-import { interfaceDiagnostics, interfaceToward, ipInCidr, networkCandidates, nextInterfaceName, parseCidr, parseIpv4 } from './network.ts';
+import { interfaceDiagnostics, interfaceToward, ipInCidr, networkCandidates, networkGateway, nextInterfaceName, parseCidr, parseIpv4 } from './network.ts';
 
 const run = (model: Model, op: Op): Model => applyOp(model, op).model;
 const codes = (model: Model, id: string) => interfaceDiagnostics(model).filter((d) => d.entity?.id === id).map((d) => d.code);
@@ -135,5 +135,37 @@ describe('las interfaces siguen a sus redes', () => {
     expect(interfaces[0]!.network).not.toBe('vlan-gestion');
     expect(interfaces[2]!.network).toBe('vlan-sucursales');
     expect(validateModel(next).filter((d) => d.severity === 'error')).toEqual([]);
+  });
+});
+
+describe('datos de red de una subred', () => {
+  const model = demoModel();
+
+  it('la demo lleva VLAN y puerta de enlace en sus redes', () => {
+    expect(model.elements['vlan-gestion']).toMatchObject({ node: { type: 'subnet', vlan: 110, gateway: '10.50.10.1' }, addresses: ['10.50.10.0/24'] });
+    expect(networkGateway(model.elements['vlan-cajeros'])).toBe('10.50.20.1');
+    expect(networkGateway(model.elements['fw-perimetral'])).toBeUndefined();
+    expect(interfaceDiagnostics(model)).toEqual([]);
+  });
+
+  it('avisa una puerta de enlace que no es de la red', () => {
+    const bad = run(model, { type: 'element.update', id: 'vlan-cajeros', patch: { node: { type: 'subnet', vlan: 120, gateway: '10.50.99.1' } } });
+    const found = interfaceDiagnostics(bad).filter((d) => d.entity?.id === 'vlan-cajeros');
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ severity: 'warning', code: 'network-gateway-outside' });
+    expect(found[0]!.message).toContain('10.50.99.1');
+    expect(found[0]!.message).toContain('10.50.20.0/24');
+    // Sin CIDR o con un nombre en vez de una IP no hay con qué comparar.
+    const named = run(model, { type: 'element.update', id: 'vlan-cajeros', patch: { node: { type: 'subnet', gateway: 'gw.cajeros.example.com' } } });
+    expect(interfaceDiagnostics(named)).toEqual([]);
+    const noCidr = run(model, { type: 'element.update', id: 'dc-central', patch: { node: { type: 'datacenter', gateway: '192.0.2.1' } } });
+    expect(interfaceDiagnostics(noCidr)).toEqual([]);
+  });
+
+  it('la VLAN es un número de 1 a 4094', () => {
+    for (const vlan of [0, 4095, 110.5]) {
+      expect(() => applyOp(model, { type: 'element.update', id: 'vlan-cajeros', patch: { node: { type: 'subnet', vlan } } })).toThrow();
+    }
+    expect(run(model, { type: 'element.update', id: 'vlan-cajeros', patch: { node: { type: 'subnet', vlan: 4094 } } }).elements['vlan-cajeros']).toMatchObject({ node: { vlan: 4094 } });
   });
 });

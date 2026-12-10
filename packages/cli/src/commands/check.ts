@@ -80,11 +80,13 @@ export function lint(io: Io, ws: Workspace, opts: { strict: boolean; json: boole
     'Hotspots de riesgo',
     analysis.hotspots.map((h) => `· ${h.name} (${h.id}): ${h.reasons.join(', ')}${h.dependents.length ? ` — lo usan ${h.dependents.map(name).join(', ')}` : ''}`),
   );
+  // Lo que el modelo marca como pendiente de definir: no es un problema del modelo, es lo que falta averiguar.
+  section('Pendientes de definir', analysis.pending.map((p) => `◷ ${p.name}: ${p.text} (${p.entity.id})`));
   const s = analysis.summary;
   const c = countBySeverity(violations);
   io.stdout(
     `\n${ok ? '✓' : '✗'} ${plural(c.errors, 'error', 'errores')} · ${plural(c.warnings, 'aviso', 'avisos')} · ` +
-      `huérfanos ${s.orphans} · ciclos ${s.cycles} · sin protocolo ${s.missingProtocols} · hotspots ${s.hotspots}\n`,
+      `huérfanos ${s.orphans} · ciclos ${s.cycles} · sin protocolo ${s.missingProtocols} · hotspots ${s.hotspots}${s.pending ? ` · pendientes ${s.pending}` : ''}\n`,
   );
   return ok ? 0 : 1;
 }

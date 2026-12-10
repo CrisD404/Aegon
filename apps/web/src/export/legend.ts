@@ -50,7 +50,7 @@ export interface LegendLine {
 
 const ORDER = ['actor', 'actor-ext', 'system', 'system-ext', 'container', 'component', 'store', 'bus', 'boundary', 'group', 'node', 'infra', 'instance', 'instance-replicas'];
 
-export function legendFor(model: Model, view: View): { items: LegendItem[]; lines: LegendLine[]; marks: LegendMark[]; policies: LegendPolicy[] } {
+export function legendFor(model: Model, view: View): { items: LegendItem[]; lines: LegendLine[]; marks: LegendMark[]; policies: LegendPolicy[]; pending: boolean } {
   const items = new Map<string, LegendItem>();
   const add = (item: LegendItem) => items.set(item.key, item);
   const placed = Object.keys(view.nodes)
@@ -113,5 +113,11 @@ export function legendFor(model: Model, view: View): { items: LegendItem[]; line
   const drawn = allViewEdges(model, view).flatMap((edge) => (edge.implied ? [] : edge.relations.map((r) => r.id)));
   const marks = statusCounts(model, Object.keys(view.nodes), drawn).map(({ status }) => ({ status, label: STATUS_LABEL[status], hint: STATUS_HINT[status].toLowerCase() }));
   const policies = policiesIn(allViewEdges(model, view).flatMap((edge) => edge.relations)).map((p) => (lines.has('network') ? { ...p, network: true } : p));
-  return { items: sortedItems, lines: [...lines.values()].sort((a, b) => lineOrder.indexOf(a.key) - lineOrder.indexOf(b.key)), marks, policies };
+  // Algo a la vista (un elemento, una de sus interfaces o una flecha) marca un dato pendiente.
+  const pending =
+    Object.keys(view.nodes).some((id) => {
+      const el = model.elements[id];
+      return !!el && (!!el.pending?.length || ((el.kind === 'node' || el.kind === 'infra') && !!el.interfaces?.some((i) => i.pending?.length)));
+    }) || allViewEdges(model, view).some((edge) => !edge.implied && edge.relations.length === 1 && !!edge.relations[0]!.pending?.length);
+  return { items: sortedItems, lines: [...lines.values()].sort((a, b) => lineOrder.indexOf(a.key) - lineOrder.indexOf(b.key)), marks, policies, pending };
 }

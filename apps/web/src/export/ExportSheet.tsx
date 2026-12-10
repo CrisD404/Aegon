@@ -1,4 +1,5 @@
 import { forwardRef } from 'react';
+import { Clock } from 'lucide-react';
 import type { Model, View } from '@aegon/core';
 import type { LegendItem, LegendLine, LegendMark, LegendPolicy } from './legend.ts';
 import { PolicyLine } from '../ui/PolicyLine.tsx';
@@ -19,7 +20,7 @@ export interface SheetData {
   image: string;
   width: number;
   height: number;
-  legend: { items: LegendItem[]; lines: LegendLine[]; marks: LegendMark[]; policies: LegendPolicy[] };
+  legend: { items: LegendItem[]; lines: LegendLine[]; marks: LegendMark[]; policies: LegendPolicy[]; pending?: boolean };
   exportedAt: Date;
 }
 
@@ -68,7 +69,7 @@ export const ExportSheet = forwardRef<HTMLDivElement, { data: SheetData; options
       </div>
       {options.legend || options.titleBlock ? (
         <footer className="export-sheet__foot">
-          {options.legend && (data.legend.items.length || data.legend.lines.length || data.legend.marks.length || data.legend.policies.length) ? (
+          {options.legend && (data.legend.items.length || data.legend.lines.length || data.legend.marks.length || data.legend.policies.length || data.legend.pending) ? (
             <section className="export-legend" aria-label="Leyenda">
               <div className="export-sheet__label">Leyenda</div>
               <div className="export-legend__grid">
@@ -96,6 +97,17 @@ export const ExportSheet = forwardRef<HTMLDivElement, { data: SheetData; options
                     </span>
                   </div>
                 ))}
+                {data.legend.pending ? (
+                  <div className="export-legend__item" data-testid="export-pending">
+                    <span className="export-pending" aria-hidden>
+                      <Clock size={9} strokeWidth={2.5} />
+                    </span>
+                    <span>
+                      Dato pendiente
+                      <small> · todavía falta definirlo</small>
+                    </span>
+                  </div>
+                ) : null}
                 {data.legend.marks.map((mark) => (
                   <div key={mark.status} className="export-legend__item" data-testid={`export-mark-${mark.status}`}>
                     <span className="export-mark" data-status={mark.status} aria-hidden />

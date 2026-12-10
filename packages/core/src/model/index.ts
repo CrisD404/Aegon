@@ -218,3 +218,9 @@ export function closestAncestorOrSelf(
 export function isExternal(el: Element): boolean {
   return el.scope === 'external';
 }
+
+/** Texto corto de los pendientes de algo (`pending`): el primero y cuántos más hay. */
+export function pendingText(items: readonly string[] | undefined): string {
+  if (!items?.length) return '';
+  return items.length > 1 ? `${items[0]} +${items.length - 1}` : items[0]!;
+}

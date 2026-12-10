@@ -103,3 +103,11 @@ describe('notas del lienzo en los formatos de texto', () => {
     expect(JSON.parse(exportModel(model, 'json', { view: VIEW })).views[0].notes['sin-ruteo']).toMatchObject({ element: 'sonda-monitoreo', tone: 'danger' });
   });
 });
+
+describe('datos de red en los formatos de texto', () => {
+  it('la VLAN y la puerta de enlace van con las direcciones de la red', () => {
+    const out = exportModel(demoModel(), 'mermaid', { view: 'datacenter-red-prod' });
+    expect(out).toContain('VLAN 110 · 10.50.10.0/24 · gw 10.50.10.1');
+    expect(exportModel(demoModel(), 'plantuml-c4', { view: 'datacenter-red-prod' })).toContain('VLAN 120');
+  });
+});

@@ -106,6 +106,9 @@ const kind = z.enum(ELEMENT_KINDS);
 const status = z.enum(STATUSES);
 const risk = z.enum(RISKS);
 const patch = z.record(z.string(), z.unknown());
+const pending = z
+  .array(z.string().min(1))
+  .describe('Datos que todavía faltan definir, uno por texto: ["VLAN ID por confirmar"]. Lo que la fuente no dice no se inventa: se marca acá. Se ve en el lienzo (ámbar, con un reloj) y lo lista `analyze`');
 const policy = z.enum(POLICIES).describe('Política del flujo: allowed (por defecto), optional (puede abrirse o no), disabled (existe, está apagado), conditional (vale si se cumple `when`), denied (tiene que estar bloqueado)');
 /** Un protocolo: su ID, o el ID con sus puertos y, si no es la de la relación, su política. */
 const protocolEntry = z.union([
@@ -480,7 +483,7 @@ export function registerTools(server: McpServer, session: Session): void {
     {
       title: 'Analizar',
       description:
-        'Análisis de calidad: huérfanos (sin relaciones), ciclos de dependencias, violaciones C4, relaciones sin protocolo (con sugerencias) y hotspots de riesgo (riesgo alto/crítico, deprecados en uso, mucha dependencia).',
+        'Análisis de calidad: huérfanos (sin relaciones), ciclos de dependencias, violaciones C4, relaciones sin protocolo (con sugerencias), hotspots de riesgo (riesgo alto/crítico, deprecados en uso, mucha dependencia) y `pending`: los datos que el modelo marca como pendientes de definir, con el elemento, la interfaz o la relación a la que le faltan.',
       inputSchema: z.object({ hotspotLimit: z.number().int().positive().max(100).optional() }),
       annotations: READ,
     },
@@ -561,14 +564,17 @@ export function registerTools(server: McpServer, session: Session): void {
         account: z.string().optional().describe('Solo node: cuenta, suscripción o proyecto'),
         size: z.string().optional().describe('Solo node: tamaño o tipo de instancia (m5.2xlarge)'),
         instances: z.number().int().positive().optional().describe('Solo node: cantidad de nodos iguales'),
+        vlan: z.number().int().min(1).max(4094).optional().describe('Solo node (red o subred): ID de la VLAN. El CIDR va en addresses'),
+        gateway: z.string().optional().describe('Solo node (red o subred): su puerta de enlace por defecto'),
+        pending: pending.optional(),
         infraType: z.enum(INFRA_TYPES).optional().describe('Solo infra: firewall, load-balancer, dns, gateway, ingress, egress, nat, vpn, link (enlace dedicado), security-group, waf, cdn, proxy, router'),
         of: z.string().optional().describe('Solo instance: el container, store, bus o system que despliega (ID o nombre)'),
         replicas: z.number().int().positive().optional().describe('Solo instance: réplicas'),
         addresses: z.array(z.string()).optional().describe('node/infra/instance: IPs, CIDRs, hostnames o URLs'),
         interfaces: z
-          .array(z.object({ name: z.string().optional(), network: z.string().min(1), address: z.string().optional(), gateway: z.string().optional() }))
+          .array(z.object({ name: z.string().optional(), network: z.string().min(1), address: z.string().optional(), gateway: z.string().optional(), pending: z.array(z.string().min(1)).optional() }))
           .optional()
-          .describe('node/infra: interfaces de red, una por cada red a la que está conectado además de la que lo contiene. `network`: ID o nombre de un nodo red/subred; `gateway` solo en la interfaz por la que sale (sin él, esa interfaz solo ve su red). Sin `name` sigue la serie eth0, eth1…'),
+          .describe('node/infra: interfaces de red, una por cada red a la que está conectado además de la que lo contiene. `network`: ID o nombre de un nodo red/subred; `gateway` solo en la interfaz por la que sale (sin él, esa interfaz solo ve su red). Sin `name` sigue la serie eth0, eth1… Si un dato falta (la IP todavía no está asignada), no lo inventes: `pending: ["IP por asignar"]`'),
         resource: z.string().optional().describe('node/infra/instance: ID del recurso en el proveedor (vpc-…, sg-…, i-…, ARN)'),
         environments: z.array(z.string()).optional().describe('Ambientes donde existe (IDs del workspace). Sin el campo: en todos'),
         external: z.boolean().optional().describe('Elemento externo a la organización'),
@@ -660,11 +666,12 @@ export function registerTools(server: McpServer, session: Session): void {
           .describe('Lo que va en el otro sentido (de "to" hacia "from"). Declararlo vuelve bidireccional la relación; el lienzo dibuja cada sentido con sus protocolos'),
         policy: policy.optional(),
         when: z.string().optional().describe('Condición o motivo de la política: "Solo en la ventana de mantenimiento"'),
+        pending: pending.optional(),
         status: status.optional(),
       }),
       annotations: WRITE,
     },
-    write(async (ws, args: { from: string; to: string; label?: string; description?: string; protocols?: Relation['protocols']; ports?: number[]; bidirectional?: boolean; back?: { label?: string; protocols?: Relation['protocols'] }; policy?: Relation['policy']; when?: string; status?: Relation['status'] }) => {
+    write(async (ws, args: { from: string; to: string; label?: string; description?: string; protocols?: Relation['protocols']; ports?: number[]; bidirectional?: boolean; back?: { label?: string; protocols?: Relation['protocols'] }; policy?: Relation['policy']; when?: string; pending?: string[]; status?: Relation['status'] }) => {
       const plan = planConnect(ws.model, { ...args, direction: args.bidirectional ? 'bidirectional' : undefined });
       const names = `${ws.model.elements[plan.from]!.name} → ${ws.model.elements[plan.to]!.name}`;
       const text = { created: 'Relación creada', bidirectional: 'Relación ahora bidireccional', updated: 'Relación actualizada', exists: 'Ya estaban conectados, sin cambios' }[plan.result];
@@ -678,7 +685,7 @@ export function registerTools(server: McpServer, session: Session): void {
     'update_relation',
     {
       title: 'Modificar relación',
-      description: 'Cambia campos de una relación (label, description, protocols, ports, direction, back, policy, when, status, tags, from, to). null borra el campo. `policy` es allowed, optional, disabled, conditional o denied (un protocolo puede llevar la suya: { id, ports, policy }). `back` es lo que va en el otro sentido de una bidireccional: { label, protocols } y se reemplaza entero.',
+      description: 'Cambia campos de una relación (label, description, protocols, ports, direction, back, policy, when, pending, status, tags, from, to). null borra el campo. `policy` es allowed, optional, disabled, conditional o denied (un protocolo puede llevar la suya: { id, ports, policy }). `back` es lo que va en el otro sentido de una bidireccional: { label, protocols } y se reemplaza entero.',
       inputSchema: z.object({ id: z.string().min(1), patch: patch.describe('Campos a cambiar (null = borrar)') }),
       annotations: WRITE,
     },

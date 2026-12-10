@@ -128,6 +128,7 @@ Dónde corre el software en **un ambiente**. Hace falta:
    - **Instancias** (`add instance --of web --parent cluster --replicas 2`): el nombre es opcional (toma el del elemento) y el ID queda `<elemento>-<ambiente>` (`web-prod`).
    - `--addresses` (IPs, CIDRs, hosts, URLs) y `--resource` (ID en el proveedor) en nodos, infraestructura e instancias.
    - `--interface <nombre>:<red>[:<ip>[:<gateway>]]` (repetible) en nodos e infraestructura: una por cada red a la que el equipo está conectado. La red es un nodo `network` o `subnet` que ya existe.
+   - **Una red** (`--node-type network|subnet`) lleva su CIDR en `--addresses`, su VLAN en `--vlan <1-4094>` y su puerta de enlace en `--gateway <ip>`: `add node "VLAN de gestión" --node-type subnet --parent datacenter --addresses 10.50.10.0/24 --vlan 110 --gateway 10.50.10.1`. En el YAML son `node.vlan` y `node.gateway`.
 
 Reglas:
 
@@ -139,6 +140,7 @@ Reglas:
 - Para mostrar un cambio (qué se agrega, qué se toca, qué se saca) usá `--status` en lo que cambia y dejá sin marcar lo que ya existe: `planned` es nuevo, `changing` existe y se modifica, `deprecated` se da de baja. No hace falta marcar todo: lo que está dentro de un nodo `planned` y las relaciones que llegan a él se ven nuevos solos. Una relación nueva entre dos cosas que ya existen (una regla de firewall que hay que abrir) se marca en la relación: `connect a b --status planned`.
 - `lint` avisa (`[not-deployed]`) por cada contenedor, base o bus del sistema desplegado que no tenga instancia en ese ambiente. Desplegalos o contá en la respuesta que el despliegue es parcial.
 - Usá direcciones y hosts reales solo si salen del repositorio que estás leyendo; en ejemplos, `example.com`.
+- **Lo que la fuente no dice se marca como pendiente, no se inventa ni se omite.** `--pending "<qué falta>"` (repetible) en `add` y `connect`: `add node "VLAN de sucursales" --node-type subnet --addresses 10.50.30.0/24 --pending "VLAN ID por confirmar"`, `connect sonda enlace -p icmp --pending "Confirmar si se mide por ICMP"`. En el YAML es `pending: [ <texto> ]` en el elemento, la relación o una interfaz (`- { name: eth2, network: vlan-sucursales, pending: [ IP por asignar ] }`). El lienzo lo muestra en ámbar con un reloj y `lint` lista todos los pendientes: copiá esa lista en la respuesta. Al definir el dato, borrá el texto.
 
 ## Flujos
 

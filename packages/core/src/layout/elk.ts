@@ -1,4 +1,4 @@
-import { descendantsOf, type Model } from '../model/index.ts';
+import { descendantsOf, pendingText, type Model } from '../model/index.ts';
 import type { Id, NodeLayout, View } from '../schema/index.ts';
 import { allViewEdges, sizeOf, type ViewEdge } from '../ops/commands.ts';
 import { relationBack, relationPolicy, relationTechRows, techMarkText, type TechMark, type TechRow } from '../catalog/index.ts';
@@ -113,6 +113,8 @@ export interface EdgeLabelBlock {
   marks?: (TechMark | undefined)[];
   /** Condición de la relación (`when`): va en cursiva, bajo lo que hace. */
   when?: string;
+  /** Lo que falta definir del flujo (`pending`), en un renglón: el primero y cuántos más. */
+  pending?: string;
 }
 
 /** Los renglones de un sentido como bloque de etiqueta. */
@@ -149,7 +151,8 @@ export function edgeLabelParts(edge: Pick<ViewEdge, 'relations' | 'implied' | 'p
   // La vuelta solo cuando la línea es esa relación sola: agrupadas, no hay un sentido que mostrar.
   const returning = single ? relationBack(rel) : undefined;
   const back = returning ? { label: returning.label, ...techBlock(relationTechRows(returning, inherited, look)) } : undefined;
-  return { label, ...main, ...(single && rel.when ? { when: rel.when } : {}), ...(back ? { back } : {}) };
+  const pending = single ? pendingText(rel.pending) : '';
+  return { label, ...main, ...(single && rel.when ? { when: rel.when } : {}), ...(pending ? { pending } : {}), ...(back ? { back } : {}) };
 }
 
 // Medidas de `.c4-edge-label` en el lienzo: Inter 11 px (línea 14,3), mono 10 px, hasta 200 px.
@@ -179,6 +182,8 @@ function wrapText(text: string, maxChars: number): { lines: number; longest: num
   return { lines, longest: Math.max(longest, current) };
 }
 
+/** El reloj que va delante de un pendiente. */
+const PENDING_ICON_W = 14;
 /** Lo que suma la flechita de sentido delante de la etiqueta de cada lado. */
 const LABEL_ARROW_W = 15;
 /** Separación entre los dos bloques cuando van apilados en una sola etiqueta. */
@@ -187,8 +192,8 @@ const LABEL_STACK_GAP = 5;
 /** Tamaño aproximado de un bloque de etiqueta tal como lo dibuja el lienzo (null si está vacío). */
 export function edgeLabelBlockSize(block: EdgeLabelBlock | undefined, arrow = false): { width: number; height: number } | null {
   if (!block) return null;
-  const { label, techLines, marks, when } = block;
-  if (!label && !techLines.length && !when) return null;
+  const { label, techLines, marks, when, pending } = block;
+  if (!label && !techLines.length && !when && !pending) return null;
   const inner = LABEL_MAX_W - LABEL_PAD_W - (arrow ? LABEL_ARROW_W : 0);
   const main = label ? wrapText(label, Math.floor(inner / LABEL_CHAR_W)) : { lines: 0, longest: 0 };
   const sub = { lines: 0, longest: 0 };
@@ -201,11 +206,13 @@ export function edgeLabelBlockSize(block: EdgeLabelBlock | undefined, arrow = fa
     sub.longest = Math.max(sub.longest, wrapped.longest);
   });
   const note = when ? wrapText(when, Math.floor(inner / LABEL_CHAR_W)) : { lines: 0, longest: 0 };
+  // El pendiente va en un renglón propio, con su reloj delante.
+  const todo = pending ? wrapText(pending, Math.floor((inner - PENDING_ICON_W) / LABEL_CHAR_W)) : { lines: 0, longest: 0 };
   const width = Math.min(
     LABEL_MAX_W,
-    Math.max(main.longest * LABEL_CHAR_W, note.longest * LABEL_CHAR_W, sub.longest * TECH_CHAR_W) + LABEL_PAD_W + (arrow ? LABEL_ARROW_W : 0),
+    Math.max(main.longest * LABEL_CHAR_W, note.longest * LABEL_CHAR_W, todo.lines ? todo.longest * LABEL_CHAR_W + PENDING_ICON_W : 0, sub.longest * TECH_CHAR_W) + LABEL_PAD_W + (arrow ? LABEL_ARROW_W : 0),
   );
-  const height = (main.lines + note.lines) * LABEL_LINE_H + sub.lines * TECH_LINE_H + LABEL_PAD_H;
+  const height = (main.lines + note.lines + todo.lines) * LABEL_LINE_H + sub.lines * TECH_LINE_H + LABEL_PAD_H;
   return { width: Math.ceil(width), height: Math.ceil(height) };
 }
 

@@ -205,3 +205,26 @@ describe('notas de un lienzo en el archivo', () => {
     expect(parseWorkspace(files).diagnostics.some((d) => d.severity === 'error')).toBe(true);
   });
 });
+
+describe('datos de red y pendientes en el archivo', () => {
+  it('la VLAN y la puerta de enlace van en `node`; los pendientes, después del estado', () => {
+    const files = serializeWorkspace(demoModel());
+    expect(files.get('model/elements/vlan-gestion.yaml')).toContain('node:\n  type: subnet\n  provider: onprem\n  vlan: 110\n  gateway: 10.50.10.1\n');
+    const pending = files.get('model/elements/vlan-sucursales.yaml')!;
+    expect(pending).toContain('pending: [ VLAN ID por confirmar ]');
+    expect(pending.indexOf('pending:')).toBeLessThan(pending.indexOf('node:'));
+    expect(files.get('model/elements/sonda-monitoreo.yaml')).toContain('  - name: eth2\n    network: vlan-sucursales\n    pending: [ IP por asignar ]');
+    const rel = files.get('model/relations/sonda-monitoreo--enlace-sucursales.yaml')!;
+    expect(rel).toContain('policy: optional\npending: [ Confirmar si se mide por ICMP ]');
+    expect(deepEqual(parseWorkspace(files).model, demoModel())).toBe(true);
+  });
+
+  it('rechaza una VLAN fuera de rango y un pendiente vacío', () => {
+    const files = new Map(serializeWorkspace(demoModel()));
+    files.set('model/elements/vlan-gestion.yaml', files.get('model/elements/vlan-gestion.yaml')!.replace('vlan: 110', 'vlan: 5000'));
+    expect(parseWorkspace(files).diagnostics.some((d) => d.severity === 'error' && d.file === 'model/elements/vlan-gestion.yaml')).toBe(true);
+    const more = new Map(serializeWorkspace(demoModel()));
+    more.set('model/elements/vlan-sucursales.yaml', more.get('model/elements/vlan-sucursales.yaml')!.replace('pending: [ VLAN ID por confirmar ]', 'pending: [ "" ]'));
+    expect(parseWorkspace(more).diagnostics.some((d) => d.severity === 'error')).toBe(true);
+  });
+});

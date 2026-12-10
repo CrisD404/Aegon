@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowUpRight, ChevronDown, Trash2 } from 'lucide-react';
+import { ArrowUpRight, ChevronDown, Clock, Trash2 } from 'lucide-react';
 import {
   INFRA_TYPES,
   INFRA_TYPE_LABEL,
@@ -10,8 +10,10 @@ import {
   canHaveParent,
   deploymentPath,
   networkCandidates,
+  networkGateway,
   nextInterfaceName,
   parseCidr,
+  pendingText,
   sortedValues,
   type Element,
   type ElementPatch,
@@ -116,8 +118,32 @@ export function nodeDetailsSummary(el: NodeElement): string {
 
 /** Datos de red (sección "Red"): direcciones e ID del recurso en el proveedor. */
 export function NetworkFields({ el, update }: { el: DeploymentElement; update: Update }) {
+  // VLAN y puerta de enlace son de una red: se ofrecen ahí (o donde ya estén cargadas).
+  const isNetwork = el.kind === 'node' && (el.node.type === 'network' || el.node.type === 'subnet' || el.node.vlan !== undefined || el.node.gateway !== undefined);
   return (
     <>
+      {el.kind === 'node' && isNetwork ? (
+        <div className="grid grid-cols-[88px_1fr] gap-3">
+          <Field label="VLAN">
+            <DraftInput
+              value={el.node.vlan ? String(el.node.vlan) : ''}
+              onCommit={(v) => {
+                const n = Math.round(Number(v));
+                if (!v) setNodeDetails(el, update, { vlan: undefined });
+                else if (n >= 1 && n <= 4094) setNodeDetails(el, update, { vlan: n });
+              }}
+              inputMode="numeric"
+              placeholder="ID"
+              title="ID de la VLAN (1 a 4094)"
+              className="font-mono text-[12px]"
+              data-testid="network-vlan"
+            />
+          </Field>
+          <Field label="Puerta de enlace">
+            <DraftInput value={el.node.gateway ?? ''} onCommit={(v) => setNodeDetails(el, update, { gateway: v || undefined })} placeholder="10.0.0.1" className="font-mono text-[12px]" data-testid="network-gateway" />
+          </Field>
+        </div>
+      ) : null}
       <Field label="Direcciones" hint="IPs, CIDRs, hosts o URLs">
         <TagInput values={el.addresses ?? []} onChange={(v) => update({ addresses: v.length ? v : null }, 'addresses')} placeholder="10.0.0.12, app.example.com:8443…" renderChip={(v) => <span className="font-mono text-[11px]">{v}</span>} />
       </Field>
@@ -165,11 +191,17 @@ function InterfacesField({ el, update }: { el: Networked; update: Update }) {
     return { value: n.id, label: cidr ? `${n.name} · ${cidr}` : n.name };
   });
   const write = (next: NetworkInterface[], step: string) => update({ interfaces: next.length ? next : null }, step);
-  const change = (index: number, patch: Partial<Record<keyof NetworkInterface, string>>) => {
+  const change = (index: number, patch: Partial<Record<'name' | 'network' | 'address' | 'gateway', string>> & { pending?: string }) => {
     const next = interfaces.map((iface, i) => {
       if (i !== index) return iface;
-      const merged: Record<string, string | undefined> = { ...iface, ...patch };
+      const { pending, ...fields } = patch;
+      const merged: Record<string, unknown> = { ...iface, ...fields };
       for (const key of ['address', 'gateway']) if (!merged[key]) delete merged[key];
+      // En el inspector, una interfaz lleva un pendiente: lo que falta, en una frase.
+      if (pending !== undefined) {
+        if (pending.trim()) merged.pending = [pending.trim()];
+        else delete merged.pending;
+      }
       return merged as unknown as NetworkInterface;
     });
     write(next, `interfaces:${index}`);
@@ -196,6 +228,7 @@ function InterfacesField({ el, update }: { el: Networked; update: Update }) {
                 {[network?.name ?? `${iface.network} (no existe)`, iface.address].filter(Boolean).join(' · ')}
                 {iface.gateway ? ` → gw ${iface.gateway}` : ''}
               </span>
+              {iface.pending?.length ? <Clock size={12} className="shrink-0 text-warn" aria-label="Tiene datos pendientes" /> : null}
               <ChevronDown size={12} className={cn('shrink-0 text-fg-subtle transition-transform', expanded && 'rotate-180')} />
             </button>
             {expanded ? (
@@ -223,8 +256,9 @@ function InterfacesField({ el, update }: { el: Networked; update: Update }) {
                 </div>
                 <div className="grid grid-cols-2 gap-1.5">
                   <DraftInput value={iface.address ?? ''} onCommit={(v) => change(i, { address: v })} placeholder="IP" aria-label="IP de la interfaz" className="h-8 font-mono text-[12px]" data-testid={`interface-address-${i}`} />
-                  <DraftInput value={iface.gateway ?? ''} onCommit={(v) => change(i, { gateway: v })} placeholder="Sin puerta de enlace" aria-label="Puerta de enlace" title="Puerta de enlace por la que sale. Vacío: la interfaz solo ve su red" className="h-8 font-mono text-[12px]" data-testid={`interface-gateway-${i}`} />
+                  <DraftInput value={iface.gateway ?? ''} onCommit={(v) => change(i, { gateway: v })} placeholder="Sin gateway" aria-label="Puerta de enlace" title={`Puerta de enlace por la que sale. Vacío: la interfaz solo ve su red.${networkGateway(network) ? ` La de esta red es ${networkGateway(network)}` : ''}`} className="h-8 font-mono text-[12px]" data-testid={`interface-gateway-${i}`} />
                 </div>
+                <DraftInput value={pendingText(iface.pending)} onCommit={(v) => change(i, { pending: v })} placeholder="¿Falta definir algo? IP por asignar…" aria-label="Dato pendiente de la interfaz" className="h-8 text-[12px]" data-testid={`interface-pending-${i}`} />
               </div>
             ) : null}
           </div>
@@ -252,7 +286,8 @@ function InterfacesField({ el, update }: { el: Networked; update: Update }) {
 export function networkSummary(el: DeploymentElement): string {
   const addresses = el.addresses ?? [];
   const interfaces = el.kind === 'instance' ? 0 : (el.interfaces?.length ?? 0);
-  return summarize(addresses.length ? `${addresses[0]}${addresses.length > 1 ? ` +${addresses.length - 1}` : ''}` : undefined, el.resource, interfaces ? (interfaces === 1 ? '1 interfaz' : `${interfaces} interfaces`) : undefined);
+  const vlan = el.kind === 'node' && el.node.vlan ? `VLAN ${el.node.vlan}` : undefined;
+  return summarize(vlan, addresses.length ? `${addresses[0]}${addresses.length > 1 ? ` +${addresses.length - 1}` : ''}` : undefined, el.resource, interfaces ? (interfaces === 1 ? '1 interfaz' : `${interfaces} interfaces`) : undefined);
 }
 
 function InstanceFields({ el, update }: { el: Extract<Element, { kind: 'instance' }>; update: Update }) {

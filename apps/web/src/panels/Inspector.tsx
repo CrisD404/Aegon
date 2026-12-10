@@ -60,6 +60,7 @@ import { useWorkspace } from '../store/workspace.ts';
 import { convertToInstances, convertToNodes, deleteElement, detailInDeployment, drillInto, removeSelectionFromView, renameView, resetRoute, setSelectionStatus } from '../lib/actions.ts';
 import { STATUS_MENU, StatusDot, StatusPicker } from '../ui/StatusPicker.tsx';
 import { PolicyPicker } from '../ui/PolicyPicker.tsx';
+import { PendingField } from '../ui/Pending.tsx';
 import { IMPLIED_PREFIX, PROJECTED_PREFIX } from '../canvas/derive.ts';
 import { DeploymentFields, NetworkFields, NodeDetailFields, networkSummary, nodeDetailsSummary } from './DeploymentFields.tsx';
 import { viewBadge } from '../lib/view-badge.ts';
@@ -440,6 +441,8 @@ function ElementInspector({ el }: { el: Element }) {
       ) : null}
 
       {view ? <DeploymentAdvice el={el} view={view} /> : null}
+
+      <PendingField items={el.pending ?? []} onChange={(v) => update({ pending: v.length ? v : null }, `pending-${v.length}`)} placeholder={el.kind === 'node' || el.kind === 'infra' ? 'VLAN ID por confirmar' : 'Lo que falta definir'} />
 
       <Field label="Descripción">
         <TextArea rows={2} value={el.description ?? ''} onChange={(e) => text('description')(e.target.value)} placeholder="Qué hace, en una o dos líneas" />
@@ -983,6 +986,7 @@ function RelationInspector({ rel }: { rel: Relation }) {
           />
         </Field>
       ) : null}
+      <PendingField items={rel.pending ?? []} onChange={(v) => update({ pending: v.length ? v : null }, `pending-${v.length}`)} placeholder="Puerto por confirmar" />
       <Field label="Etiqueta">
         <TextInput value={rel.label ?? ''} onChange={(e) => update({ label: e.target.value || null }, 'label')} placeholder="Lee datos, publica eventos…" autoFocus={fresh} data-testid="relation-label" />
       </Field>

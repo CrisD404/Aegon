@@ -1,5 +1,6 @@
 import { useContext, useLayoutEffect, useMemo } from 'react';
 import { ViewportPortal, type Node } from '@xyflow/react';
+import { Clock } from 'lucide-react';
 import type { Model, View } from '@aegon/core';
 import { absoluteRects } from './derive.ts';
 import { hasPorts, layoutPorts, type Port } from './interfaces.ts';
@@ -16,6 +17,7 @@ function portTitle(model: Model, p: Port): string {
     `Red: ${network}`,
     p.iface.address ? `IP: ${p.iface.address}` : 'Sin IP cargada',
     p.iface.gateway ? `Sale por la puerta de enlace ${p.iface.gateway}` : 'Sin puerta de enlace: solo ve su red',
+    ...(p.iface.pending?.length ? [`Pendiente de definir: ${p.iface.pending.join(' · ')}`] : []),
   ].join('\n');
 }
 
@@ -53,6 +55,7 @@ export function InterfacesLayer({ model, view, nodes, onPick }: { model: Model; 
           className="c4-port nodrag nopan"
           data-on-network={p.onNetwork || undefined}
           data-routed={p.iface.gateway ? '' : undefined}
+          data-pending={p.pending ? '' : undefined}
           data-selected={selected.has(p.owner) || undefined}
           data-testid={`port-${p.key}`}
           title={portTitle(model, p)}
@@ -62,7 +65,16 @@ export function InterfacesLayer({ model, view, nodes, onPick }: { model: Model; 
           <b>{p.iface.name}</b>
           {p.iface.address ? <span>{` · ${p.iface.address}`}</span> : null}
           {p.networkName ? <span className="c4-port__net">{` · ${p.networkName}`}</span> : null}
-          {p.iface.gateway ? <span className="c4-port__gw">{` → gw ${p.iface.gateway}`}</span> : null}
+          {p.pending ? (
+            <>
+              <span>{' · '}</span>
+              <span className="c4-port__pending">
+                <Clock size={10} strokeWidth={2.25} aria-hidden />
+                {p.pending}
+              </span>
+            </>
+          ) : null}
+          {p.gateway ? <span className="c4-port__gw">{` → ${p.gateway}`}</span> : null}
         </div>
       ))}
     </ViewportPortal>

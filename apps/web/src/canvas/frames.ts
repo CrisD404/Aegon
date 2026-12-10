@@ -1,4 +1,4 @@
-import { NODE_TYPE_LABEL, findTechnology, type Element, type ElementOf } from '@aegon/core';
+import { NODE_TYPE_LABEL, findTechnology, pendingText, type Element, type ElementOf } from '@aegon/core';
 import type { Rect } from './edges/geometry.ts';
 
 /**
@@ -11,14 +11,17 @@ export function groupDetail(el: ElementOf<'group'>): string {
   return [el.group.region, el.group.account, el.group.cidr].filter(Boolean).join(' · ');
 }
 
-/** Líneas bajo el nombre de un nodo de despliegue: tipo · tecnología · tamaño · región, e identificadores. */
+/**
+ * Líneas bajo el nombre de un nodo de despliegue: tipo · VLAN · tecnología · tamaño · región, e
+ * identificadores (recurso, direcciones, puerta de enlace, cuenta).
+ */
 export function deploymentCaption(el: ElementOf<'node'>): { caption: string; ids: string } {
   const technology = (el.technology ?? []).map((t) => findTechnology(t)?.name ?? t);
   return {
-    caption: [NODE_TYPE_LABEL[el.node.type], ...technology, el.node.size, el.node.region]
+    caption: [NODE_TYPE_LABEL[el.node.type], el.node.vlan ? `VLAN ${el.node.vlan}` : undefined, ...technology, el.node.size, el.node.region]
       .filter(Boolean)
       .join(' · '),
-    ids: [el.resource, ...(el.addresses ?? []), el.node.account].filter(Boolean).join(' · '),
+    ids: [el.resource, ...(el.addresses ?? []), el.node.gateway ? `gw ${el.node.gateway}` : undefined, el.node.account].filter(Boolean).join(' · '),
   };
 }
 
@@ -45,6 +48,11 @@ const DEPLOY_DESC_CHAR_W = 5.9; // Inter 11 px
 /** La descripción de un nodo va bajo su leyenda: hasta dos renglones de este ancho. */
 export const DEPLOY_DESC_MAX_W = 340;
 const DEPLOY_DESC_LINE_H = 14;
+/** Marca de pendiente bajo el título: reloj y relleno (22) más el texto, Inter 10,5 px 600. */
+const PENDING_CHAR_W = 6.1;
+const PENDING_PAD_W = 26;
+export const PENDING_MAX_W = 240;
+const PENDING_H = 21;
 const GROUP_NAME_CHAR_W = 7; // Inter 12 px, 600
 const GROUP_DETAIL_CHAR_W = 6.8; // Inter 12 px, 500
 const BOUNDARY_NAME_CHAR_W = 7.6; // Inter 13 px, 650
@@ -73,14 +81,16 @@ export function frameTitleRect(el: Element, frame: Rect): Rect {
     const room = Math.max(60, Math.min(DEPLOY_DESC_MAX_W, frame.w - 24 - 26 - 8));
     const descW = Math.min(desc.length * DEPLOY_DESC_CHAR_W, room);
     const descLines = desc ? Math.min(2, Math.ceil((desc.length * DEPLOY_DESC_CHAR_W) / room)) : 0;
+    const todo = pendingText(el.pending);
     const text = Math.max(
       el.name.length * DEPLOY_NAME_CHAR_W + count,
       caption.length * DEPLOY_CAPTION_CHAR_W,
       ids.length * DEPLOY_IDS_CHAR_W,
       descW,
+      todo ? Math.min(PENDING_MAX_W, PENDING_PAD_W + todo.length * PENDING_CHAR_W) : 0,
     );
     w = Math.min(12 + 26 + 8 + text, frame.w - 12);
-    h = 10 + Math.max(26, 16 + 15 + (ids ? 15 : 0) + (descLines ? 2 + descLines * DEPLOY_DESC_LINE_H : 0));
+    h = 10 + Math.max(26, 16 + 15 + (ids ? 15 : 0) + (descLines ? 2 + descLines * DEPLOY_DESC_LINE_H : 0) + (todo ? PENDING_H : 0));
   } else if (el.kind === 'group') {
     // Arriba 10 e izquierda 12; píldora con relleno 6/8, ícono de 14 y separaciones de 6.
     const detail = groupDetail(el);

@@ -1,4 +1,4 @@
-import { interfaceToward, interfacesOf, livesIn, type Id, type Model, type NetworkInterface, type View } from '@aegon/core';
+import { interfaceToward, interfacesOf, livesIn, networkGateway, pendingText, type Id, type Model, type NetworkInterface, type View } from '@aegon/core';
 import { borderPoint, type Pt, type Rect } from './edges/geometry.ts';
 import { frameTitleRect } from './frames.ts';
 
@@ -23,6 +23,10 @@ export interface Port {
   rect: Rect;
   /** Nombre de la red, cuando no está en el lienzo y hay que decir cuál es. */
   networkName?: string;
+  /** Cómo dice por dónde sale: `gw 10.20.10.1`, o solo `gw` si es la puerta de enlace que ya muestra su red. */
+  gateway?: string;
+  /** Lo que falta definir de la interfaz, recortado para el puerto. */
+  pending?: string;
   /** Cable del borde del equipo al puerto. */
   cable?: { from: Pt; to: Pt };
 }
@@ -42,12 +46,33 @@ const TITLE_GAP = 14;
 
 export const portKey = (owner: Id, index: number) => `${owner}#${index}`;
 
-/** Texto de un puerto: `eth0 · 10.20.10.5 → gw 10.20.10.1` (y la red, si no está a la vista). */
-export function portText(iface: NetworkInterface, networkName?: string): string {
-  return [iface.name, iface.address, networkName].filter(Boolean).join(' · ') + (iface.gateway ? ` → gw ${iface.gateway}` : '');
+/** Largo máximo del pendiente dentro de un puerto. */
+const PORT_PENDING_MAX = 26;
+/** El reloj que va delante del pendiente. */
+const PORT_PENDING_ICON_W = 13;
+
+/** Lo que falta definir de una interfaz, tal como entra en su puerto. */
+export function portPending(iface: NetworkInterface): string {
+  const text = pendingText(iface.pending);
+  return text.length > PORT_PENDING_MAX ? `${text.slice(0, PORT_PENDING_MAX - 1).trimEnd()}…` : text;
 }
 
-export const portWidth = (text: string) => Math.ceil(PORT_PAD + text.length * PORT_CHAR_W);
+/**
+ * Cómo dice un puerto por dónde sale: `gw 10.20.10.1`, o solo `gw` cuando es la puerta de enlace
+ * de su red y el marco de la red ya la muestra (`shown`).
+ */
+export function portGateway(iface: NetworkInterface, shown?: string): string {
+  if (!iface.gateway) return '';
+  return shown && shown === iface.gateway ? 'gw' : `gw ${iface.gateway}`;
+}
+
+/** Texto de un puerto: `eth0 · 10.20.10.5 → gw 10.20.10.1` (y la red, si no está a la vista). */
+export function portText(iface: NetworkInterface, networkName?: string, shownGateway?: string): string {
+  const gateway = portGateway(iface, shownGateway);
+  return [iface.name, iface.address, networkName, portPending(iface)].filter(Boolean).join(' · ') + (gateway ? ` → ${gateway}` : '');
+}
+
+export const portWidth = (text: string, pending = false) => Math.ceil(PORT_PAD + text.length * PORT_CHAR_W + (pending ? PORT_PENDING_ICON_W : 0));
 
 const center = (r: Rect): Pt => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
 const clamp = (v: number, min: number, max: number) => (max < min ? (min + max) / 2 : Math.min(max, Math.max(min, v)));
@@ -181,8 +206,12 @@ export function layoutPorts(model: Model, view: View, rects: ReadonlyMap<string,
     interfaces.forEach((iface, index) => {
       const frame = plugsIntoNetwork(model, view, id, iface) ? rects.get(iface.network) : undefined;
       const networkName = view.nodes[iface.network] ? undefined : model.elements[iface.network]?.name;
-      const w = portWidth(portText(iface, networkName));
-      const base = { key: portKey(id, index), owner: id, index, iface, ...(networkName ? { networkName } : {}) };
+      // La puerta de enlace de la red ya está en su marco, si la red está a la vista.
+      const shown = networkName ? undefined : networkGateway(model.elements[iface.network]);
+      const gateway = portGateway(iface, shown);
+      const pending = portPending(iface);
+      const w = portWidth(portText(iface, networkName, shown), !!pending);
+      const base = { key: portKey(id, index), owner: id, index, iface, ...(networkName ? { networkName } : {}), ...(gateway ? { gateway } : {}), ...(pending ? { pending } : {}) };
       if (frame) ports.push({ ...base, onNetwork: true, ...seat(owner, frame, w, frameTitleRect(model.elements[iface.network]!, frame)) });
       else own.push({ ...base, onNetwork: false, side: 'bottom', rect: { x: 0, y: 0, w, h: PORT_H } });
     });

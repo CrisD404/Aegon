@@ -5615,6 +5615,11 @@ const FinOps = object({
 	/** Etiquetas de asignación de costos (`cost-center`, `project`, `owner`…). */
 	tags: record(string(), string()).optional()
 });
+/**
+* Datos que todavía no están definidos (`VLAN ID por confirmar`, `IP por asignar`): se ven en el
+* lienzo y se listan aparte, para no perderlos ni inventarlos.
+*/
+const Pending = array(string().min(1));
 const baseElement = {
 	id: Id,
 	name: string().min(1),
@@ -5630,6 +5635,8 @@ const baseElement = {
 	scope: Scope.optional(),
 	/** Por defecto `live`. */
 	status: Status.optional(),
+	/** Datos de este elemento que todavía faltan definir. */
+	pending: Pending.optional(),
 	tags: array(string()).optional(),
 	links: array(Link).optional(),
 	owner: string().optional(),
@@ -5785,7 +5792,11 @@ const NodeDetails = object({
 	/** Tamaño o tipo de instancia (`m5.2xlarge`, `Standard_D4s_v5`). */
 	size: string().optional(),
 	/** Cantidad de nodos iguales (C4: "x N"). */
-	instances: number$1().int().positive().optional()
+	instances: number$1().int().positive().optional(),
+	/** Red o subred: ID de la VLAN (802.1Q). El CIDR va en `addresses`. */
+	vlan: number$1().int().min(1).max(4094).optional(),
+	/** Red o subred: su puerta de enlace por defecto. */
+	gateway: string().min(1).optional()
 });
 const Interfaces = array(object({
 	/** Nombre corto (`eth0`, `ens192`, `port1`). */
@@ -5795,7 +5806,9 @@ const Interfaces = array(object({
 	/** IP de la interfaz en esa red. */
 	address: string().min(1).optional(),
 	/** Puerta de enlace por la que sale. Sin el campo, la interfaz solo ve su red (tráfico lateral). */
-	gateway: string().min(1).optional()
+	gateway: string().min(1).optional(),
+	/** Datos de la interfaz que todavía faltan definir (`IP por asignar`). */
+	pending: Pending.optional()
 }));
 /**
 * Nodo de despliegue: algo que ejecuta o aloja software (datacenter, nube, VPC, clúster,
@@ -5939,6 +5952,8 @@ const Relation = object({
 	/** Condición o motivo de la política, en una frase ("Solo en la ventana de mantenimiento"). */
 	when: string().min(1).optional(),
 	status: Status.optional(),
+	/** Datos del flujo que todavía faltan definir (`Puerto por confirmar`). */
+	pending: Pending.optional(),
 	tags: array(string()).optional(),
 	properties: Properties.optional(),
 	extensions: Extensions.optional()
@@ -6403,6 +6418,11 @@ function childrenOf(model, id, kinds) {
 		if (el && (!kinds || kinds.includes(el.kind))) out.push(el);
 	}
 	return out;
+}
+/** Texto corto de los pendientes de algo (`pending`): el primero y cuántos más hay. */
+function pendingText(items) {
+	if (!items?.length) return "";
+	return items.length > 1 ? `${items[0]} +${items.length - 1}` : items[0];
 }
 //#endregion
 //#region packages/core/src/ids/index.ts
@@ -9372,9 +9392,25 @@ function nextInterfaceName(interfaces) {
 	return `${prefix}${n}`;
 }
 /** Avisos sobre las interfaces de red: redes que no existen, direcciones fuera de su red y rutas dudosas. */
+/** Puerta de enlace por defecto de una red (`node.gateway`). */
+function networkGateway(el) {
+	return el?.kind === "node" ? el.node.gateway : void 0;
+}
 function interfaceDiagnostics(model) {
 	const out = [];
 	for (const el of sortedValues(model.elements)) {
+		const own = networkGateway(el);
+		const ownIp = own ? parseIpv4(own) : null;
+		const ownCidrs = networkCidrs(el);
+		if (ownIp !== null && ownCidrs.length && !ownCidrs.some((c) => ipInCidr(ownIp, c))) out.push({
+			severity: "warning",
+			code: "network-gateway-outside",
+			message: `La puerta de enlace de "${el.name}" (${own}) está fuera de su red (${(el.kind === "node" ? el.addresses ?? [] : []).filter((a) => parseCidr(a)).join(", ")})`,
+			entity: {
+				type: "element",
+				id: el.id
+			}
+		});
 		const interfaces = interfacesOf(el);
 		if (!interfaces.length) continue;
 		const entity = {
@@ -10734,10 +10770,12 @@ function edgeLabelParts(edge) {
 		label: returning.label,
 		...techBlock(relationTechRows(returning, inherited, look))
 	} : void 0;
+	const pending = single ? pendingText(rel.pending) : "";
 	return {
 		label,
 		...main,
 		...single && rel.when ? { when: rel.when } : {},
+		...pending ? { pending } : {},
 		...back ? { back } : {}
 	};
 }
@@ -10766,6 +10804,8 @@ function wrapText(text, maxChars) {
 		longest: Math.max(longest, current)
 	};
 }
+/** El reloj que va delante de un pendiente. */
+const PENDING_ICON_W = 14;
 /** Lo que suma la flechita de sentido delante de la etiqueta de cada lado. */
 const LABEL_ARROW_W = 15;
 /** Separación entre los dos bloques cuando van apilados en una sola etiqueta. */
@@ -10773,8 +10813,8 @@ const LABEL_STACK_GAP = 5;
 /** Tamaño aproximado de un bloque de etiqueta tal como lo dibuja el lienzo (null si está vacío). */
 function edgeLabelBlockSize(block, arrow = false) {
 	if (!block) return null;
-	const { label, techLines, marks, when } = block;
-	if (!label && !techLines.length && !when) return null;
+	const { label, techLines, marks, when, pending } = block;
+	if (!label && !techLines.length && !when && !pending) return null;
 	const inner = 182 - (arrow ? LABEL_ARROW_W : 0);
 	const main = label ? wrapText(label, Math.floor(inner / LABEL_CHAR_W)) : {
 		lines: 0,
@@ -10794,8 +10834,12 @@ function edgeLabelBlockSize(block, arrow = false) {
 		lines: 0,
 		longest: 0
 	};
-	const width = Math.min(LABEL_MAX_W, Math.max(main.longest * LABEL_CHAR_W, note.longest * LABEL_CHAR_W, sub.longest * TECH_CHAR_W) + LABEL_PAD_W + (arrow ? LABEL_ARROW_W : 0));
-	const height = (main.lines + note.lines) * LABEL_LINE_H + sub.lines * TECH_LINE_H + LABEL_PAD_H;
+	const todo = pending ? wrapText(pending, Math.floor((inner - PENDING_ICON_W) / LABEL_CHAR_W)) : {
+		lines: 0,
+		longest: 0
+	};
+	const width = Math.min(LABEL_MAX_W, Math.max(main.longest * LABEL_CHAR_W, note.longest * LABEL_CHAR_W, todo.lines ? todo.longest * LABEL_CHAR_W + PENDING_ICON_W : 0, sub.longest * TECH_CHAR_W) + LABEL_PAD_W + (arrow ? LABEL_ARROW_W : 0));
+	const height = (main.lines + note.lines + todo.lines) * LABEL_LINE_H + sub.lines * TECH_LINE_H + LABEL_PAD_H;
 	return {
 		width: Math.ceil(width),
 		height: Math.ceil(height)
@@ -12019,21 +12063,33 @@ function datacenterNetwork() {
 		type: "relation.add",
 		relation
 	});
-	const vlan = (id, name, cidr) => el({
+	const vlan = (id, name, cidr, net) => el({
 		id,
 		kind: "node",
 		name,
 		parent: "dc-central",
 		node: {
 			type: "subnet",
-			provider: "onprem"
+			provider: "onprem",
+			...net.vlan ? { vlan: net.vlan } : {},
+			...net.gateway ? { gateway: net.gateway } : {}
 		},
-		addresses: [cidr]
+		addresses: [cidr],
+		...net.pending ? { pending: net.pending } : {}
 	});
 	return [
-		vlan("vlan-gestion", "VLAN de gestión", "10.50.10.0/24"),
-		vlan("vlan-cajeros", "VLAN de cajeros", "10.50.20.0/24"),
-		vlan("vlan-sucursales", "VLAN de sucursales", "10.50.30.0/24"),
+		vlan("vlan-gestion", "VLAN de gestión", "10.50.10.0/24", {
+			vlan: 110,
+			gateway: "10.50.10.1"
+		}),
+		vlan("vlan-cajeros", "VLAN de cajeros", "10.50.20.0/24", {
+			vlan: 120,
+			gateway: "10.50.20.1"
+		}),
+		vlan("vlan-sucursales", "VLAN de sucursales", "10.50.30.0/24", {
+			gateway: "10.50.30.1",
+			pending: ["VLAN ID por confirmar"]
+		}),
 		el({
 			id: "sonda-monitoreo",
 			kind: "node",
@@ -12060,7 +12116,7 @@ function datacenterNetwork() {
 				{
 					name: "eth2",
 					network: "vlan-sucursales",
-					address: "10.50.30.5"
+					pending: ["IP por asignar"]
 				}
 			]
 		}),
@@ -12154,7 +12210,8 @@ function datacenterNetwork() {
 			to: "enlace-sucursales",
 			label: "Mide el enlace",
 			protocols: ["icmp"],
-			policy: "optional"
+			policy: "optional",
+			pending: ["Confirmar si se mide por ICMP"]
 		}),
 		rel({
 			id: "vlan-cajeros--vlan-sucursales",
@@ -12181,7 +12238,7 @@ function datacenterNetwork() {
 						x: 0,
 						y: 0,
 						w: 1240,
-						h: 830
+						h: 850
 					},
 					"vlan-gestion": {
 						x: 40,
@@ -12198,20 +12255,20 @@ function datacenterNetwork() {
 						y: 150
 					},
 					"sonda-monitoreo": {
-						x: 440,
+						x: 340,
 						y: 340,
-						w: 540,
+						w: 720,
 						h: 160
 					},
 					"vlan-cajeros": {
 						x: 40,
 						y: 560,
 						w: 490,
-						h: 230
+						h: 250
 					},
 					cajeros: {
 						x: 80,
-						y: 626,
+						y: 640,
 						w: 240,
 						h: 140
 					},
@@ -12219,18 +12276,18 @@ function datacenterNetwork() {
 						x: 710,
 						y: 560,
 						w: 490,
-						h: 230
+						h: 250
 					},
 					"enlace-sucursales": {
 						x: 940,
-						y: 650
+						y: 676
 					}
 				},
 				edges: { "operador--core-bancario": { hidden: true } },
 				notes: {
 					"sin-ruteo": {
 						element: "sonda-monitoreo",
-						x: 292,
+						x: 472,
 						y: 88,
 						w: 232,
 						tone: "danger",
@@ -12375,6 +12432,39 @@ function flowsAndComments() {
 }
 //#endregion
 //#region packages/core/src/analysis/index.ts
+/** Todo lo que el modelo marca como pendiente, en orden: elementos (y sus interfaces) y relaciones. */
+function findPending(model) {
+	const out = [];
+	for (const el of sortedValues(model.elements)) {
+		const entity = {
+			type: "element",
+			id: el.id
+		};
+		for (const text of el.pending ?? []) out.push({
+			entity,
+			name: el.name,
+			text
+		});
+		if (el.kind === "node" || el.kind === "infra") for (const iface of el.interfaces ?? []) for (const text of iface.pending ?? []) out.push({
+			entity,
+			name: `${el.name} · ${iface.name}`,
+			interface: iface.name,
+			text
+		});
+	}
+	for (const rel of sortedValues(model.relations)) {
+		const name = `${model.elements[rel.from]?.name ?? rel.from} → ${model.elements[rel.to]?.name ?? rel.to}`;
+		for (const text of rel.pending ?? []) out.push({
+			entity: {
+				type: "relation",
+				id: rel.id
+			},
+			name,
+			text
+		});
+	}
+	return out;
+}
 const RISK_WEIGHT = {
 	low: 1,
 	medium: 2,
@@ -12401,6 +12491,7 @@ function analyzeModel(model, options = {}) {
 	const cycles = findCycles(model);
 	const missingProtocols = findMissingProtocols(model);
 	const hotspots = findHotspots(model).slice(0, options.hotspotLimit ?? 10);
+	const pending = findPending(model);
 	return {
 		summary: {
 			elements: Object.keys(model.elements).length,
@@ -12411,13 +12502,15 @@ function analyzeModel(model, options = {}) {
 			orphans: orphans.length,
 			cycles: cycles.length,
 			missingProtocols: missingProtocols.length,
-			hotspots: hotspots.length
+			hotspots: hotspots.length,
+			pending: pending.length
 		},
 		violations,
 		orphans,
 		cycles,
 		missingProtocols,
-		hotspots
+		hotspots,
+		pending
 	};
 }
 /** Reglas de estilo de C4 que el modelo admite pero conviene evitar. */
@@ -12843,9 +12936,11 @@ function deploymentDetails(el) {
 	if (el.kind === "node") {
 		if (el.node.size) parts.push(el.node.size);
 		if (el.node.instances && el.node.instances > 1) parts.push(`x${el.node.instances}`);
+		if (el.node.vlan) parts.push(`VLAN ${el.node.vlan}`);
 	}
 	if (el.kind === "instance" && el.instance.replicas && el.instance.replicas > 1) parts.push(`x${el.instance.replicas}`);
 	if ("addresses" in el && el.addresses?.length) parts.push(el.addresses.join(", "));
+	if (el.kind === "node" && el.node.gateway) parts.push(`gw ${el.node.gateway}`);
 	if ("resource" in el && el.resource) parts.push(el.resource);
 	return parts.join(" · ");
 }
@@ -13817,9 +13912,10 @@ function lint(io, ws, opts) {
 	section("Ciclos de dependencias", analysis.cycles.map((c) => `! ${[...c.elements, c.elements[0]].map(name).join(" → ")}  [${c.relations.join(", ")}]`));
 	section("Relaciones sin protocolo", analysis.missingProtocols.map((m) => `· ${m.name} (${m.relation})${m.suggestions.length ? ` → sugeridos: ${m.suggestions.join(", ")}` : ""}`));
 	section("Hotspots de riesgo", analysis.hotspots.map((h) => `· ${h.name} (${h.id}): ${h.reasons.join(", ")}${h.dependents.length ? ` — lo usan ${h.dependents.map(name).join(", ")}` : ""}`));
+	section("Pendientes de definir", analysis.pending.map((p) => `◷ ${p.name}: ${p.text} (${p.entity.id})`));
 	const s = analysis.summary;
 	const c = countBySeverity(violations);
-	io.stdout(`\n${ok ? "✓" : "✗"} ${plural(c.errors, "error", "errores")} · ${plural(c.warnings, "aviso", "avisos")} · huérfanos ${s.orphans} · ciclos ${s.cycles} · sin protocolo ${s.missingProtocols} · hotspots ${s.hotspots}\n`);
+	io.stdout(`\n${ok ? "✓" : "✗"} ${plural(c.errors, "error", "errores")} · ${plural(c.warnings, "aviso", "avisos")} · huérfanos ${s.orphans} · ciclos ${s.cycles} · sin protocolo ${s.missingProtocols} · hotspots ${s.hotspots}${s.pending ? ` · pendientes ${s.pending}` : ""}\n`);
 	return ok ? 0 : 1;
 }
 //#endregion
@@ -20561,7 +20657,7 @@ attachments/                 # adjuntos que Aegon conserva tal cual
 | \`store\` | 1–3 | system o container | \`store: { engine, type, version, managed }\` (\`engine: other\` + \`customEngine\`), \`risk\` |
 | \`bus\` | 1–3 | system | \`bus: { broker, type, topics }\` (kafka, rabbitmq, sqs…; \`broker: other\` + \`customBroker\`), \`risk\` |
 | \`group\` | 1–3 | group | \`group: { provider: aws\\|gcp\\|azure\\|onprem\\|network\\|platform\\|other, region, account, cidr }\` |
-| \`node\` | despliegue | node | \`node: { type, provider, region, account, size, instances }\`, \`technology\`, \`addresses\`, \`interfaces\`, \`resource\` |
+| \`node\` | despliegue | node | \`node: { type, provider, region, account, size, instances, vlan, gateway }\`, \`technology\`, \`addresses\`, \`interfaces\`, \`resource\` |
 | \`infra\` | despliegue | node | \`infra: { type }\` (firewall, load-balancer, dns, gateway, ingress, egress, nat, vpn, link, security-group, waf, cdn, proxy, router, other), \`technology\`, \`addresses\`, \`interfaces\`, \`resource\` |
 | \`instance\` | despliegue | node | \`instance: { of, replicas }\` (\`of\`: el container, store, bus o system que despliega), \`addresses\`, \`resource\` |
 
@@ -20616,6 +20712,11 @@ Dónde y cómo corre el software en cada ambiente (C4 deployment):
   sus instancias, salvo que el lienzo ya muestre un camino de red explícito entre ellas.
 - \`addresses\`: IPs, CIDRs, hostnames o URLs (\`10.20.30.85\`, \`banca-qa.apps.ocp.example:8080\`).
   \`resource\`: ID del recurso en el proveedor (\`vpc-0a1b…\`, \`i-0123…\`, un ARN).
+- **Datos de una red**: en un nodo \`network\` o \`subnet\`, el CIDR va en \`addresses\` y \`node\` lleva
+  \`vlan\` (1 a 4094) y \`gateway\`: \`node: { type: subnet, vlan: 110, gateway: 10.50.10.1 }\`.
+- **Lo que no se sabe se marca, no se inventa**: \`pending: [ VLAN ID por confirmar ]\` en un elemento,
+  una relación o una interfaz. Aegon lo muestra en el lienzo y lo lista en \`lint\`. Al definir el
+  dato, quitá el texto.
 - \`interfaces\` (en \`node\` e \`infra\`): un equipo que está en varias redes lleva una interfaz por red,
   \`{ name: eth1, network: <nodo red o subred>, address, gateway }\`. \`gateway\` va solo en la interfaz
   por la que sale; sin él, esa interfaz solo ve su red. No la modeles como un elemento aparte unido
@@ -20750,6 +20851,7 @@ const ORDER = {
 		"groups",
 		"scope",
 		"status",
+		"pending",
 		"risk",
 		"technology",
 		"containerType",
@@ -20787,6 +20889,7 @@ const ORDER = {
 		"when",
 		"calls",
 		"status",
+		"pending",
 		"tags",
 		"properties",
 		"extensions"
@@ -20851,14 +20954,17 @@ const ORDER = {
 		"region",
 		"account",
 		"size",
-		"instances"
+		"instances",
+		"vlan",
+		"gateway"
 	],
 	instance: ["of", "replicas"],
 	interface: [
 		"name",
 		"network",
 		"address",
-		"gateway"
+		"gateway",
+		"pending"
 	],
 	layout: [
 		"x",
@@ -110464,6 +110570,7 @@ function planAddElement(model, input) {
 	if (input.owner) fields.owner = input.owner;
 	if (input.tags?.length) fields.tags = input.tags;
 	if (input.status) fields.status = input.status;
+	if (input.pending?.length) fields.pending = cleanPending(input.pending);
 	if (input.external) fields.scope = "external";
 	if (input.parent) fields.parent = resolveRef(elements, input.parent, "elemento").id;
 	if (input.groups?.length) fields.groups = input.groups.map((g) => resolveRef(elements, g, "grupo").id);
@@ -110529,9 +110636,15 @@ function planAddElement(model, input) {
 		if (input.account) node.account = input.account;
 		if (input.size) node.size = input.size;
 		if (input.instances) node.instances = input.instances;
+		if (input.vlan !== void 0) {
+			if (!Number.isInteger(input.vlan) || input.vlan < 1 || input.vlan > 4094) throw new WorkspaceError("invalid-field", `VLAN inválida "${input.vlan}": es un número de 1 a 4094`);
+			node.vlan = input.vlan;
+		}
+		if (input.gateway) node.gateway = input.gateway;
 		fields.node = node;
 	} else if (input.provider) warnings.push("\"provider\" solo aplica a un grupo o a un nodo de despliegue: se ignora");
 	if (kind !== "node" && (input.nodeType || input.account || input.size || input.instances)) warnings.push("\"nodeType\", \"account\", \"size\" e \"instances\" solo aplican a un nodo de despliegue: se ignoran");
+	if (kind !== "node" && (input.vlan !== void 0 || input.gateway)) warnings.push("\"vlan\" y \"gateway\" solo aplican a un nodo de despliegue (una red o subred): se ignoran");
 	if (kind === "infra") {
 		const type = (input.infraType ?? "other").toLowerCase();
 		if (!INFRA_TYPES.includes(type)) throw new WorkspaceError("invalid-field", `Tipo de infraestructura inválido "${input.infraType}": usá ${INFRA_TYPES.join(", ")}`);
@@ -110566,7 +110679,8 @@ function planAddElement(model, input) {
 					name: i.name?.trim() || nextInterfaceName(interfaces),
 					network: network.id,
 					...i.address ? { address: i.address } : {},
-					...i.gateway ? { gateway: i.gateway } : {}
+					...i.gateway ? { gateway: i.gateway } : {},
+					...i.pending?.length ? { pending: cleanPending(i.pending) } : {}
 				});
 			}
 			fields.interfaces = interfaces;
@@ -110612,6 +110726,8 @@ function planAddElement(model, input) {
 		warnings
 	};
 }
+/** Pendientes sin vacíos ni repetidos. */
+const cleanPending = (items) => [...new Set(items.map((t) => t.trim()).filter(Boolean))];
 /** IDs del catálogo de tecnologías (`Spring Boot` → `spring-boot`); lo desconocido queda tal cual. */
 function normalizeTechnologies(technologies, warnings) {
 	return technologies.map((t) => {
@@ -110667,6 +110783,7 @@ function planConnect(model, input) {
 	if (input.when) fields.when = input.when;
 	if (input.status) fields.status = input.status;
 	if (input.tags?.length) fields.tags = input.tags;
+	if (input.pending?.length) fields.pending = cleanPending(input.pending);
 	const returning = {};
 	if (input.back?.label) returning.label = input.back.label;
 	if (input.back?.protocols?.length) returning.protocols = normalizeProtocols(input.back.protocols, warnings);
@@ -111419,6 +111536,8 @@ Despliegue:
   --size <tamaño>          Nodo: tamaño o tipo de instancia (m5.2xlarge)
   --instances <n>          Nodo: cantidad de nodos iguales
   --account <cuenta>       Nodo: cuenta, suscripción o proyecto
+  --vlan <n>               Red o subred: ID de la VLAN (1 a 4094). El CIDR va en --addresses
+  --gateway <ip>           Red o subred: su puerta de enlace por defecto
   --infra-type <tipo>      Infraestructura: firewall, load-balancer, dns, gateway, ingress, egress, nat, vpn, link…
   --of <id>                Instancia: el container, store, bus o system que despliega (el nombre es opcional)
   --replicas <n>           Instancia: réplicas
@@ -111429,6 +111548,8 @@ Despliegue:
   --env <a,b>              Ambientes donde existe
   --external               Elemento externo (fuera de la organización)
   --status <estado>        planned (nuevo), live, changing (se modifica), deprecated (se da de baja), retired
+  --pending <texto>        Un dato que todavía falta definir ("VLAN ID por confirmar"); repetible.
+                           Se ve en el lienzo y lo lista "aegon lint"
   --risk <riesgo>          low, medium, high, critical
   --group <id>             Grupo al que pertenece (repetible)
   --tags <a,b>  --owner <equipo>`,
@@ -111457,6 +111578,12 @@ Despliegue:
 			size: { type: "string" },
 			instances: { type: "string" },
 			account: { type: "string" },
+			vlan: { type: "string" },
+			gateway: { type: "string" },
+			pending: {
+				type: "string",
+				multiple: true
+			},
 			"infra-type": { type: "string" },
 			of: { type: "string" },
 			replicas: { type: "string" },
@@ -111505,6 +111632,9 @@ Despliegue:
 				size: str(v.size),
 				instances: num(v.instances, "instances"),
 				account: str(v.account),
+				vlan: num(v.vlan, "vlan"),
+				gateway: str(v.gateway),
+				pending: Array.isArray(v.pending) ? v.pending : void 0,
 				infraType: str(v["infra-type"]),
 				of: str(v.of),
 				replicas: num(v.replicas, "replicas"),
@@ -111540,6 +111670,7 @@ Despliegue:
                            conditional (vale si se cumple --when) o denied (tiene que estar
                            bloqueado). Sin la opción, el flujo está permitido
   --when <texto>           Condición o motivo de la política ("Solo en la ventana de mantenimiento")
+  --pending <texto>        Un dato del flujo que todavía falta definir ("Puerto por confirmar"); repetible
   --status <estado>        planned (nuevo), live, changing (se modifica), deprecated (se da de baja), retired
 
 Si ya existe la relación al revés, se vuelve bidireccional y lo indicado queda como su vuelta; si ya
@@ -111563,6 +111694,10 @@ existe, se completa con lo indicado.`,
 			"back-protocols": { type: "string" },
 			policy: { type: "string" },
 			when: { type: "string" },
+			pending: {
+				type: "string",
+				multiple: true
+			},
 			status: { type: "string" }
 		},
 		run: async (io, pos, v) => {
@@ -111585,6 +111720,7 @@ existe, se completa con lo indicado.`,
 				},
 				policy: oneOf(v.policy, POLICIES, "policy"),
 				when: str(v.when),
+				pending: Array.isArray(v.pending) ? v.pending : void 0,
 				status: oneOf(v.status, STATUSES, "status")
 			}, { json: !!v.json });
 		}

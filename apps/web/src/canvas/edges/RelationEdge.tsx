@@ -1,5 +1,5 @@
 import { memo, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight, Clock } from 'lucide-react';
 import {
   EdgeLabelRenderer,
   Position,
@@ -164,6 +164,12 @@ function BlockText({ block, denied }: { block: EdgeLabelBlock; denied?: boolean 
       {block.techLines.map((line, i) => (
         <TechLine key={i} line={line} mark={block.marks?.[i]} />
       ))}
+      {block.pending ? (
+        <span className="c4-edge-pending" title="Pendiente de definir">
+          <Clock size={10} strokeWidth={2.25} aria-hidden />
+          {block.pending}
+        </span>
+      ) : null}
     </>
   );
 }
@@ -264,7 +270,7 @@ function RelationEdgeImpl({ id, source, target, data, selected }: EdgeProps<Rela
   };
   const policy = data.policy;
   const denied = policy === 'denied';
-  const hasMain = !!(label || techLines.length || mark || parts.when || denied);
+  const hasMain = !!(label || techLines.length || mark || parts.when || parts.pending || denied);
   let split: { main: Pt; back: Pt; mainAngle: number; backAngle: number; mainT: number; backT: number } | null = null;
   if (back && hasMain) {
     const [autoBack, autoMain] = data.labelTs ?? WAY_SPOTS;
@@ -469,7 +475,7 @@ function RelationEdgeImpl({ id, source, target, data, selected }: EdgeProps<Rela
   // Dónde se ofrece agregar un punto: al medio de cada tramo del recorrido o, si la flecha todavía
   // va sola, a un tercio y dos tercios (el medio es de la etiqueta).
   const lerp = (u: number): Pt => ({ x: params.sourceX + (params.targetX - params.sourceX) * u, y: params.sourceY + (params.targetY - params.sourceY) * u });
-  const hasLabel = !!(label || tech || mark || back || parts.when || denied);
+  const hasLabel = !!(label || tech || mark || back || parts.when || parts.pending || denied);
   const adds: { at: Pt; index: number }[] = !editable
     ? []
     : chain

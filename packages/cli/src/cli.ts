@@ -121,6 +121,8 @@ Despliegue:
   --size <tamaño>          Nodo: tamaño o tipo de instancia (m5.2xlarge)
   --instances <n>          Nodo: cantidad de nodos iguales
   --account <cuenta>       Nodo: cuenta, suscripción o proyecto
+  --vlan <n>               Red o subred: ID de la VLAN (1 a 4094). El CIDR va en --addresses
+  --gateway <ip>           Red o subred: su puerta de enlace por defecto
   --infra-type <tipo>      Infraestructura: firewall, load-balancer, dns, gateway, ingress, egress, nat, vpn, link…
   --of <id>                Instancia: el container, store, bus o system que despliega (el nombre es opcional)
   --replicas <n>           Instancia: réplicas
@@ -131,6 +133,8 @@ Despliegue:
   --env <a,b>              Ambientes donde existe
   --external               Elemento externo (fuera de la organización)
   --status <estado>        planned (nuevo), live, changing (se modifica), deprecated (se da de baja), retired
+  --pending <texto>        Un dato que todavía falta definir ("VLAN ID por confirmar"); repetible.
+                           Se ve en el lienzo y lo lista "aegon lint"
   --risk <riesgo>          low, medium, high, critical
   --group <id>             Grupo al que pertenece (repetible)
   --tags <a,b>  --owner <equipo>`,
@@ -153,6 +157,9 @@ Despliegue:
       size: { type: 'string' },
       instances: { type: 'string' },
       account: { type: 'string' },
+      vlan: { type: 'string' },
+      gateway: { type: 'string' },
+      pending: { type: 'string', multiple: true },
       'infra-type': { type: 'string' },
       of: { type: 'string' },
       replicas: { type: 'string' },
@@ -196,6 +203,9 @@ Despliegue:
           size: str(v.size),
           instances: num(v.instances, 'instances'),
           account: str(v.account),
+          vlan: num(v.vlan, 'vlan'),
+          gateway: str(v.gateway),
+          pending: Array.isArray(v.pending) ? (v.pending as string[]) : undefined,
           infraType: str(v['infra-type']),
           of: str(v.of),
           replicas: num(v.replicas, 'replicas'),
@@ -233,6 +243,7 @@ Despliegue:
                            conditional (vale si se cumple --when) o denied (tiene que estar
                            bloqueado). Sin la opción, el flujo está permitido
   --when <texto>           Condición o motivo de la política ("Solo en la ventana de mantenimiento")
+  --pending <texto>        Un dato del flujo que todavía falta definir ("Puerto por confirmar"); repetible
   --status <estado>        planned (nuevo), live, changing (se modifica), deprecated (se da de baja), retired
 
 Si ya existe la relación al revés, se vuelve bidireccional y lo indicado queda como su vuelta; si ya
@@ -247,6 +258,7 @@ existe, se completa con lo indicado.`,
       'back-protocols': { type: 'string' },
       policy: { type: 'string' },
       when: { type: 'string' },
+      pending: { type: 'string', multiple: true },
       status: { type: 'string' },
     },
     run: async (io, pos, v) => {
@@ -270,6 +282,7 @@ existe, se completa con lo indicado.`,
           back: { label: str(v['back-label']), protocols: list(v['back-protocols'] as string | undefined) },
           policy: oneOf<Policy>(v.policy, POLICIES, 'policy'),
           when: str(v.when),
+          pending: Array.isArray(v.pending) ? (v.pending as string[]) : undefined,
           status: oneOf<Status>(v.status, STATUSES, 'status'),
         },
         { json: !!v.json },

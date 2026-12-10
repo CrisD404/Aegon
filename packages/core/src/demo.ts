@@ -245,11 +245,13 @@ function deployment(): Op[] {
 function datacenterNetwork(): Op[] {
   const el = (element: Extract<Op, { type: 'element.add' }>['element']): Op => ({ type: 'element.add', element });
   const rel = (relation: Extract<Op, { type: 'relation.add' }>['relation']): Op => ({ type: 'relation.add', relation });
-  const vlan = (id: string, name: string, cidr: string): Op => el({ id, kind: 'node', name, parent: 'dc-central', node: { type: 'subnet', provider: 'onprem' }, addresses: [cidr] });
+  const vlan = (id: string, name: string, cidr: string, net: { vlan?: number; gateway?: string; pending?: string[] }): Op =>
+    el({ id, kind: 'node', name, parent: 'dc-central', node: { type: 'subnet', provider: 'onprem', ...(net.vlan ? { vlan: net.vlan } : {}), ...(net.gateway ? { gateway: net.gateway } : {}) }, addresses: [cidr], ...(net.pending ? { pending: net.pending } : {}) });
   return [
-    vlan('vlan-gestion', 'VLAN de gestión', '10.50.10.0/24'),
-    vlan('vlan-cajeros', 'VLAN de cajeros', '10.50.20.0/24'),
-    vlan('vlan-sucursales', 'VLAN de sucursales', '10.50.30.0/24'),
+    vlan('vlan-gestion', 'VLAN de gestión', '10.50.10.0/24', { vlan: 110, gateway: '10.50.10.1' }),
+    vlan('vlan-cajeros', 'VLAN de cajeros', '10.50.20.0/24', { vlan: 120, gateway: '10.50.20.1' }),
+    // Lo que todavía no está definido se marca, no se inventa.
+    vlan('vlan-sucursales', 'VLAN de sucursales', '10.50.30.0/24', { gateway: '10.50.30.1', pending: ['VLAN ID por confirmar'] }),
     el({
       id: 'sonda-monitoreo', kind: 'node', name: 'Sonda de monitoreo', parent: 'dc-central',
       description: 'Appliance virtual que mide la red de cajeros y de sucursales.',
@@ -257,7 +259,7 @@ function datacenterNetwork(): Op[] {
       interfaces: [
         { name: 'eth0', network: 'vlan-gestion', address: '10.50.10.5', gateway: '10.50.10.1' },
         { name: 'eth1', network: 'vlan-cajeros', address: '10.50.20.5' },
-        { name: 'eth2', network: 'vlan-sucursales', address: '10.50.30.5' },
+        { name: 'eth2', network: 'vlan-sucursales', pending: ['IP por asignar'] },
       ],
     }),
     el({ id: 'fw-perimetral', kind: 'infra', name: 'Firewall perimetral', parent: 'vlan-gestion', infra: { type: 'firewall' }, addresses: ['10.50.10.1'] }),
@@ -269,7 +271,7 @@ function datacenterNetwork(): Op[] {
     rel({ id: 'fw-perimetral--sonda-monitoreo', from: 'fw-perimetral', to: 'sonda-monitoreo', label: 'Deja pasar', protocols: [{ id: 'https', ports: [8443] }] }),
     rel({ id: 'sonda-monitoreo--consola-monitoreo', from: 'sonda-monitoreo', to: 'consola-monitoreo', label: 'Envía métricas', protocols: [{ id: 'https', ports: [443] }, { id: 'syslog', ports: [514], policy: 'disabled' }] }),
     rel({ id: 'sonda-monitoreo--cajeros', from: 'sonda-monitoreo', to: 'cajeros', label: 'Consulta el estado', protocols: [{ id: 'snmp', ports: [161] }, { id: 'ssh', ports: [22], policy: 'denied' }] }),
-    rel({ id: 'sonda-monitoreo--enlace-sucursales', from: 'sonda-monitoreo', to: 'enlace-sucursales', label: 'Mide el enlace', protocols: ['icmp'], policy: 'optional' }),
+    rel({ id: 'sonda-monitoreo--enlace-sucursales', from: 'sonda-monitoreo', to: 'enlace-sucursales', label: 'Mide el enlace', protocols: ['icmp'], policy: 'optional', pending: ['Confirmar si se mide por ICMP'] }),
     // Una denegación obligatoria: la sonda está en las dos redes, pero no rutea entre ellas.
     rel({ id: 'vlan-cajeros--vlan-sucursales', from: 'vlan-cajeros', to: 'vlan-sucursales', label: 'Sin tránsito', direction: 'bidirectional', policy: 'denied' }),
 
@@ -283,21 +285,21 @@ function datacenterNetwork(): Op[] {
         description: 'Las redes del datacenter y la sonda que las mide, con una interfaz en cada una.',
         nodes: {
           operador: { x: -360, y: 150 },
-          'dc-central': { x: 0, y: 0, w: 1240, h: 830 },
+          'dc-central': { x: 0, y: 0, w: 1240, h: 850 },
           'vlan-gestion': { x: 40, y: 80, w: 1160, h: 190 },
           'fw-perimetral': { x: 80, y: 150 },
           'consola-monitoreo': { x: 940, y: 150 },
-          'sonda-monitoreo': { x: 440, y: 340, w: 540, h: 160 },
-          'vlan-cajeros': { x: 40, y: 560, w: 490, h: 230 },
-          cajeros: { x: 80, y: 626, w: 240, h: 140 },
-          'vlan-sucursales': { x: 710, y: 560, w: 490, h: 230 },
-          'enlace-sucursales': { x: 940, y: 650 },
+          'sonda-monitoreo': { x: 340, y: 340, w: 720, h: 160 },
+          'vlan-cajeros': { x: 40, y: 560, w: 490, h: 250 },
+          cajeros: { x: 80, y: 640, w: 240, h: 140 },
+          'vlan-sucursales': { x: 710, y: 560, w: 490, h: 250 },
+          'enlace-sucursales': { x: 940, y: 676 },
         },
         // El operador también consulta el core, pero eso no es de este lienzo.
         edges: { 'operador--core-bancario': { hidden: true } },
         // Lo que el diagrama tiene que decir y no es un elemento ni una relación.
         notes: {
-          'sin-ruteo': { element: 'sonda-monitoreo', x: 292, y: 88, w: 232, tone: 'danger', text: '**Sin ruteo entre redes.** La sonda no hace forwarding, bridge ni NAT.' },
+          'sin-ruteo': { element: 'sonda-monitoreo', x: 472, y: 88, w: 232, tone: 'danger', text: '**Sin ruteo entre redes.** La sonda no hace forwarding, bridge ni NAT.' },
           'unica-entrada': { element: 'fw-perimetral', x: 0, y: 156, w: 250, tone: 'accent', text: 'Única entrada de administración: no hay otro camino a la VLAN de gestión.' },
         },
       },

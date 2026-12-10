@@ -53,6 +53,7 @@ export interface Analysis {
     cycles: number;
     missingProtocols: number;
     hotspots: number;
+    pending: number;
   };
   /** Errores y advertencias de `validateModel` más reglas de estilo C4. */
   violations: Diagnostic[];
@@ -61,6 +62,37 @@ export interface Analysis {
   cycles: CycleFinding[];
   missingProtocols: MissingProtocolFinding[];
   hotspots: Hotspot[];
+  /** Datos que el modelo marca como pendientes de definir (`pending`), uno por renglón. */
+  pending: PendingFinding[];
+}
+
+/** Un dato pendiente: de qué es (un elemento, una de sus interfaces o una relación) y qué falta. */
+export interface PendingFinding {
+  entity: { type: 'element' | 'relation'; id: Id };
+  /** Nombre legible: `VLAN de cajeros`, `Sonda de monitoreo · eth2`, `Sonda → Enlace`. */
+  name: string;
+  /** Interfaz del elemento a la que le falta el dato. */
+  interface?: string;
+  text: string;
+}
+
+/** Todo lo que el modelo marca como pendiente, en orden: elementos (y sus interfaces) y relaciones. */
+export function findPending(model: Model): PendingFinding[] {
+  const out: PendingFinding[] = [];
+  for (const el of sortedValues(model.elements)) {
+    const entity = { type: 'element' as const, id: el.id };
+    for (const text of el.pending ?? []) out.push({ entity, name: el.name, text });
+    if (el.kind === 'node' || el.kind === 'infra') {
+      for (const iface of el.interfaces ?? []) {
+        for (const text of iface.pending ?? []) out.push({ entity, name: `${el.name} · ${iface.name}`, interface: iface.name, text });
+      }
+    }
+  }
+  for (const rel of sortedValues(model.relations)) {
+    const name = `${model.elements[rel.from]?.name ?? rel.from} → ${model.elements[rel.to]?.name ?? rel.to}`;
+    for (const text of rel.pending ?? []) out.push({ entity: { type: 'relation', id: rel.id }, name, text });
+  }
+  return out;
 }
 
 export interface AnalyzeOptions {
@@ -82,6 +114,7 @@ export function analyzeModel(model: Model, options: AnalyzeOptions = {}): Analys
   const cycles = findCycles(model);
   const missingProtocols = findMissingProtocols(model);
   const hotspots = findHotspots(model).slice(0, options.hotspotLimit ?? 10);
+  const pending = findPending(model);
   return {
     summary: {
       elements: Object.keys(model.elements).length,
@@ -93,12 +126,14 @@ export function analyzeModel(model: Model, options: AnalyzeOptions = {}): Analys
       cycles: cycles.length,
       missingProtocols: missingProtocols.length,
       hotspots: hotspots.length,
+      pending: pending.length,
     },
     violations,
     orphans,
     cycles,
     missingProtocols,
     hotspots,
+    pending,
   };
 }
 
@@ -397,6 +432,9 @@ export function analysisDiagnostics(analysis: Analysis, model: Model): Diagnosti
   }
   for (const h of analysis.hotspots) {
     out.push({ severity: 'info', code: 'risk-hotspot', message: `Hotspot "${h.name}": ${h.reasons.join(', ')}`, entity: { type: 'element', id: h.id } });
+  }
+  for (const p of analysis.pending) {
+    out.push({ severity: 'info', code: 'pending', message: `Pendiente en ${p.name}: ${p.text}`, entity: p.entity });
   }
   return out;
 }
