@@ -72,3 +72,34 @@ describe('política de los flujos en los exportadores', () => {
     expect(toMermaid(sampleModel(), 'banking-containers')).toContain('web -->|"Llama<br/>[HTTPS]"| api');
   });
 });
+
+describe('notas del lienzo en los formatos de texto', () => {
+  const model = demoModel();
+  const VIEW = 'datacenter-red-prod';
+
+  it('Mermaid: un recuadro aparte, unido al elemento del que habla', () => {
+    const out = exportModel(model, 'mermaid', { view: VIEW });
+    // Anclada a un marco: lo nombra, sin línea. Anclada a un elemento: línea punteada.
+    expect(out).toContain('nota1["<b>Sonda de monitoreo</b><br/>Sin ruteo entre redes. La sonda no hace forwarding, bridge ni NAT."]');
+    expect(out).toContain('nota2["Única entrada de administración: no hay otro camino a la VLAN de gestión."]');
+    expect(out).toContain('nota2 -.- fw_perimetral');
+    expect(out).not.toContain('nota1 -.-');
+    expect(out).toContain('class nota1,nota2 note');
+  });
+
+  it('PlantUML: una nota suelta, con su línea', () => {
+    const out = exportModel(model, 'plantuml-c4', { view: VIEW });
+    expect(out).toContain('note "<b>Sonda de monitoreo</b>\\nSin ruteo entre redes. La sonda no hace forwarding, bridge ni NAT." as nota1');
+    expect(out).toContain('nota2 .. fw_perimetral');
+    expect(out.trimEnd().endsWith('@enduml')).toBe(true);
+  });
+
+  it('sin notas, la salida no cambia', () => {
+    expect(exportModel(model, 'mermaid', { view: 'landscape' })).not.toContain('classDef note');
+    expect(exportModel(model, 'plantuml-c4', { view: 'landscape' })).not.toContain('note "');
+  });
+
+  it('JSON las lleva tal cual', () => {
+    expect(JSON.parse(exportModel(model, 'json', { view: VIEW })).views[0].notes['sin-ruteo']).toMatchObject({ element: 'sonda-monitoreo', tone: 'danger' });
+  });
+});

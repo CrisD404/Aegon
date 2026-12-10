@@ -104,6 +104,10 @@ Un lienzo, varios niveles (ver [`docs/format.md`](docs/format.md#lienzos)):
   lienzo y la exportación lo dibujan distinto (lo denegado, en rojo y terminado en ⊘) y lo explican
   en la leyenda; lo que no pasa no cuenta como dependencia, y Aegon avisa si un flujo abierto cruza
   una denegación.
+- **Notas en el lienzo:** un recuadro de texto siempre a la vista, que sale en el PNG y el PDF, para
+  lo que el diagrama tiene que decir y no es un elemento ni una relación. Se crea con click derecho
+  (o `aegon note`), se ancla al elemento del que habla y se mueve con él. Los marcos de despliegue
+  muestran además la descripción del nodo.
 
 Flujos y comentarios (ver [`docs/format.md`](docs/format.md#flujos)):
 

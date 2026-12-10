@@ -10,6 +10,7 @@ import { OpenNode } from '../canvas/nodes/OpenNode.tsx';
 import { EdgeMarkers, RelationEdge } from '../canvas/edges/RelationEdge.tsx';
 import { CommentsLayer } from '../canvas/Comments.tsx';
 import { InterfacesLayer } from '../canvas/InterfacesLayer.tsx';
+import { NotesLayer } from '../canvas/Notes.tsx';
 import { PortsContext, createPortStore } from '../canvas/ports.ts';
 import { LodContext } from '../canvas/lod.ts';
 import type { SheetTone } from './ExportSheet.tsx';
@@ -130,6 +131,7 @@ function ExportFlow({ model, view, tone, pixelRatio, comments, background, onCap
             <EdgeMarkers />
           </ViewportPortal>
           <InterfacesLayer model={model} view={view} nodes={nodes} />
+          <NotesLayer model={model} view={view} nodes={nodes} readOnly />
           {comments ? <CommentsLayer view={view} /> : null}
         </ReactFlow>
         </PortsContext.Provider>
@@ -155,7 +157,7 @@ async function captureViewport(shell: HTMLElement | null, nodes: Node[], opts: {
     x2 = Math.max(x2, r.right - origin.left);
     y2 = Math.max(y2, r.bottom - origin.top);
   };
-  for (const el of viewport.querySelectorAll<HTMLElement>('.react-flow__node, .c4-edge-label, .c4-port')) extend(el.getBoundingClientRect());
+  for (const el of viewport.querySelectorAll<HTMLElement>('.react-flow__node, .c4-edge-label, .c4-port, .c4-note')) extend(el.getBoundingClientRect());
   if (opts.comments) for (const el of viewport.querySelectorAll<HTMLElement>('.comment-pin')) extend(el.getBoundingClientRect());
   if (!Number.isFinite(x1)) return null;
   const width = Math.ceil(x2 - x1 + padding * 2);

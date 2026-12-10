@@ -287,7 +287,7 @@ function datacenterNetwork(): Op[] {
           'vlan-gestion': { x: 40, y: 80, w: 1160, h: 190 },
           'fw-perimetral': { x: 80, y: 150 },
           'consola-monitoreo': { x: 940, y: 150 },
-          'sonda-monitoreo': { x: 440, y: 350, w: 540, h: 140 },
+          'sonda-monitoreo': { x: 440, y: 340, w: 540, h: 160 },
           'vlan-cajeros': { x: 40, y: 560, w: 490, h: 230 },
           cajeros: { x: 80, y: 626, w: 240, h: 140 },
           'vlan-sucursales': { x: 710, y: 560, w: 490, h: 230 },
@@ -295,6 +295,11 @@ function datacenterNetwork(): Op[] {
         },
         // El operador también consulta el core, pero eso no es de este lienzo.
         edges: { 'operador--core-bancario': { hidden: true } },
+        // Lo que el diagrama tiene que decir y no es un elemento ni una relación.
+        notes: {
+          'sin-ruteo': { element: 'sonda-monitoreo', x: 292, y: 88, w: 232, tone: 'danger', text: '**Sin ruteo entre redes.** La sonda no hace forwarding, bridge ni NAT.' },
+          'unica-entrada': { element: 'fw-perimetral', x: 0, y: 156, w: 250, tone: 'accent', text: 'Única entrada de administración: no hay otro camino a la VLAN de gestión.' },
+        },
       },
     },
   ];

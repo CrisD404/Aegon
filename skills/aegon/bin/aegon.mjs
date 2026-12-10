@@ -5955,6 +5955,30 @@ const NodeLayout = object({
 	w: number$1().positive().optional(),
 	h: number$1().positive().optional()
 });
+/** Tono de una nota: sin valor, neutro (gris). */
+const NOTE_TONES = [
+	"neutral",
+	"accent",
+	"ok",
+	"warn",
+	"danger",
+	"violet"
+];
+const NoteTone = _enum(NOTE_TONES);
+/** Nota de un lienzo: un texto siempre a la vista, que también sale en la exportación. */
+const ViewNote = object({
+	/**
+	* Posición en el lienzo. Con `element`, es relativa a la esquina del elemento (la nota se mueve
+	* con él); sin `element`, es absoluta.
+	*/
+	x: number$1(),
+	y: number$1(),
+	/** Ancho; por defecto 220. El alto lo da el texto. */
+	w: number$1().positive().optional(),
+	element: Id.optional(),
+	text: string().min(1),
+	tone: NoteTone.optional()
+});
 const EdgeShape = _enum([
 	"curved",
 	"straight",
@@ -6014,6 +6038,8 @@ const View = object({
 	nodes: record(Id, NodeLayout),
 	/** Estilo por relación (solo para las que se apartan del default). */
 	edges: record(Id, EdgeStyle).optional(),
+	/** Notas del lienzo: textos siempre a la vista, indexados por un ID propio del lienzo. */
+	notes: record(Id, ViewNote).optional(),
 	/**
 	* Sistemas o contenedores que este lienzo muestra abiertos en el lugar: un marco con sus hijos
 	* adentro. Así un mismo lienzo puede mostrar varios niveles C4 a la vez.
@@ -8683,6 +8709,7 @@ function applyOp(model, op) {
 		case "view.place": return placeNodes(model, op.view, op.nodes);
 		case "view.unplace": return unplaceNodes(model, op.view, op.ids);
 		case "view.edge": return setEdgeStyle(model, op.view, op.relation, op.style);
+		case "view.note": return setNote(model, op.view, op.id, op.note);
 		case "workspace.update": return updateWorkspace(model, op.patch);
 		case "flow.add": return addEntry(model, "flows", op.flow, Flow, "flow");
 		case "flow.update": return updateEntry(model, "flows", op.id, op.patch, Flow, "flow");
@@ -9115,18 +9142,75 @@ function unplaceNodes(model, viewId, ids) {
 		restore[id] = prev;
 		delete nextNodes[id];
 	}
+	const inverses = [{
+		type: "view.place",
+		view: viewId,
+		nodes: restore
+	}];
+	let notes = view.notes;
+	for (const [noteId, note] of Object.entries(view.notes ?? {})) {
+		const anchor = note.element ? restore[note.element] : void 0;
+		if (!anchor) continue;
+		const { element: _element, ...rest } = note;
+		notes = {
+			...notes,
+			[noteId]: {
+				...rest,
+				x: round(anchor.x + note.x),
+				y: round(anchor.y + note.y)
+			}
+		};
+		inverses.push({
+			type: "view.note",
+			view: viewId,
+			id: noteId,
+			note
+		});
+	}
 	return {
 		model: {
 			...model,
 			views: setRecord(model.views, viewId, {
 				...view,
-				nodes: nextNodes
+				nodes: nextNodes,
+				...notes ? { notes } : {}
 			})
 		},
+		inverse: batch(inverses)
+	};
+}
+function setNote(model, viewId, noteId, note) {
+	const view = getView(model, viewId);
+	const prev = view.notes?.[noteId] ?? null;
+	const notes = { ...view.notes ?? {} };
+	if (note) {
+		if (!Id.safeParse(noteId).success) throw new OpError("invalid-note", `ID de nota inválido: "${noteId}"`);
+		const parsed = ViewNote.safeParse(note);
+		if (!parsed.success) throw new OpError("invalid-note", formatIssues(parsed.error));
+		const next = parsed.data;
+		if (next.element && !view.nodes[next.element]) throw new OpError("missing-node", `La nota se ancla a "${next.element}", que no está en el lienzo "${view.name}"`);
+		notes[noteId] = {
+			...next,
+			x: round(next.x),
+			y: round(next.y),
+			...next.w !== void 0 ? { w: round(next.w) } : {}
+		};
+	} else delete notes[noteId];
+	const nextView = {
+		...view,
+		notes
+	};
+	if (!Object.keys(notes).length) delete nextView.notes;
+	return {
+		model: {
+			...model,
+			views: setRecord(model.views, viewId, nextView)
+		},
 		inverse: {
-			type: "view.place",
+			type: "view.note",
 			view: viewId,
-			nodes: restore
+			id: noteId,
+			note: prev
 		}
 	};
 }
@@ -9700,6 +9784,12 @@ function validateModel(model) {
 				});
 			}
 		}
+		for (const [noteId, note] of Object.entries(view.notes ?? {}).sort(([a], [b]) => a.localeCompare(b))) if (note.element && !view.nodes[note.element]) out.push({
+			severity: "warning",
+			code: "note-anchor-missing",
+			message: `La nota "${noteId}" del lienzo "${view.name}" está anclada a "${note.element}", que no está en el lienzo`,
+			entity
+		});
 	}
 	const wsEntity = {
 		type: "workspace",
@@ -9803,6 +9893,103 @@ function validateModel(model) {
 		}
 	});
 	return out;
+}
+const NOTE_CHAR_W = 6.45;
+const NOTE_LINE_H = 17;
+const NOTE_PAD_W = 22;
+const NOTE_PAD_H = 16;
+/** Posición absoluta de una nota: la propia o, si está anclada, relativa a la esquina de su elemento. */
+function notePosition(view, note) {
+	const anchor = note.element ? view.nodes[note.element] : void 0;
+	return anchor ? {
+		x: anchor.x + note.x,
+		y: anchor.y + note.y
+	} : {
+		x: note.x,
+		y: note.y
+	};
+}
+/** Tamaño aproximado de una nota tal como la dibuja el lienzo. */
+function noteSize(note) {
+	const w = Math.min(560, Math.max(120, note.w ?? 220));
+	const perLine = Math.max(1, Math.floor((w - NOTE_PAD_W) / NOTE_CHAR_W));
+	let lines = 0;
+	for (const paragraph of note.text.split("\n")) {
+		let current = 0;
+		let count = 1;
+		for (const word of paragraph.split(/\s+/).filter(Boolean)) {
+			const next = current ? current + 1 + word.length : word.length;
+			if (current && next > perLine) {
+				count += 1;
+				current = word.length;
+			} else current = next;
+		}
+		lines += count;
+	}
+	return {
+		w,
+		h: Math.ceil(lines * NOTE_LINE_H + NOTE_PAD_H)
+	};
+}
+/** La misma nota en la posición absoluta `at`, anclada a `element` (o suelta si no hay). */
+function noteAt(view, note, at, element) {
+	const anchor = element ? view.nodes[element] : void 0;
+	const { element: _element, ...rest } = note;
+	return anchor ? {
+		...rest,
+		element,
+		x: Math.round(at.x - anchor.x),
+		y: Math.round(at.y - anchor.y)
+	} : {
+		...rest,
+		x: Math.round(at.x),
+		y: Math.round(at.y)
+	};
+}
+/** ID libre para una nota nueva del lienzo: `nota-1`, `nota-2`… */
+function nextNoteId(view) {
+	let n = Object.keys(view.notes ?? {}).length + 1;
+	while (view.notes?.[`nota-${n}`]) n += 1;
+	return `nota-${n}`;
+}
+/**
+* Lugar para una nota nueva que no dice dónde va: sobre un elemento, adentro y abajo a la izquierda
+* si es un marco, o a su derecha si no; suelta, debajo de todo lo que hay en el lienzo.
+*/
+function freeNotePosition(model, view, note, element) {
+	const size = noteSize(note);
+	const el = element ? model.elements[element] : void 0;
+	const layout = element ? view.nodes[element] : void 0;
+	if (el && layout) {
+		const box = sizeOf(el, layout);
+		return el.kind === "node" || el.kind === "group" ? {
+			x: layout.x + 16,
+			y: layout.y + Math.max(64, box.h - size.h - 16)
+		} : {
+			x: layout.x + box.w + 24,
+			y: layout.y
+		};
+	}
+	let left = Infinity;
+	let bottom = -Infinity;
+	for (const [id, l] of Object.entries(view.nodes)) {
+		const e = model.elements[id];
+		if (!e) continue;
+		left = Math.min(left, l.x);
+		bottom = Math.max(bottom, l.y + sizeOf(e, l).h);
+	}
+	for (const other of Object.values(view.notes ?? {})) {
+		const at = notePosition(view, other);
+		left = Math.min(left, at.x);
+		bottom = Math.max(bottom, at.y + noteSize(other).h);
+	}
+	return Number.isFinite(left) ? {
+		x: left,
+		y: bottom + 32
+	} : {
+		x: 0,
+		y: 0
+	};
 }
 //#endregion
 //#region packages/core/src/diff/index.ts
@@ -12012,9 +12199,9 @@ function datacenterNetwork() {
 					},
 					"sonda-monitoreo": {
 						x: 440,
-						y: 350,
+						y: 340,
 						w: 540,
-						h: 140
+						h: 160
 					},
 					"vlan-cajeros": {
 						x: 40,
@@ -12039,7 +12226,25 @@ function datacenterNetwork() {
 						y: 650
 					}
 				},
-				edges: { "operador--core-bancario": { hidden: true } }
+				edges: { "operador--core-bancario": { hidden: true } },
+				notes: {
+					"sin-ruteo": {
+						element: "sonda-monitoreo",
+						x: 292,
+						y: 88,
+						w: 232,
+						tone: "danger",
+						text: "**Sin ruteo entre redes.** La sonda no hace forwarding, bridge ni NAT."
+					},
+					"unica-entrada": {
+						element: "fw-perimetral",
+						x: 0,
+						y: 156,
+						w: 250,
+						tone: "accent",
+						text: "Única entrada de administración: no hay otro camino a la VLAN de gestión."
+					}
+				}
 			}
 		}
 	];
@@ -12500,6 +12705,30 @@ function findHotspots(model) {
 }
 //#endregion
 //#region packages/core/src/export/shared.ts
+/** Notas del lienzo, en orden, con un alias que no choca con los de los elementos. */
+function viewNotes(model, view, aliases) {
+	const taken = new Set(aliases.values());
+	return Object.entries(view.notes ?? {}).sort(([a], [b]) => a.localeCompare(b)).map(([, note], i) => {
+		let alias = `nota${i + 1}`;
+		while (taken.has(alias)) alias += "_";
+		taken.add(alias);
+		const lines = note.text.split(/\r?\n/).map((l) => l.replace(/\*\*|`/g, "").replace(/^\s*-\s+/, "• ").trim()).filter(Boolean);
+		const el = note.element && view.nodes[note.element] ? model.elements[note.element] : void 0;
+		if (!el) return {
+			alias,
+			lines
+		};
+		return el.kind === "node" || el.kind === "group" || el.id === view.scope || !!view.expanded?.includes(el.id) ? {
+			alias,
+			lines,
+			frame: el
+		} : {
+			alias,
+			lines,
+			link: el.id
+		};
+	});
+}
 /** Identificadores seguros para otros lenguajes (`[A-Za-z0-9_]`, sin empezar con número), únicos. */
 function aliasMap(model, reserved = new Set()) {
 	const out = new Map();
@@ -12714,8 +12943,15 @@ function viewToMermaid(model, view, aliases = aliasMap(model, RESERVED)) {
 		if (edge.relations.some((r) => r.status === "planned")) linkStyles.push(i);
 	});
 	const external = Object.keys(view.nodes).map((id) => model.elements[id]).filter((el) => !!el && el.kind !== "group" && isExternalDeep(model, el)).map((el) => a(el.id)).sort();
+	const notes = viewNotes(model, view, aliases);
+	for (const n of notes) {
+		const body = [n.frame ? `<b>${text(n.frame.name)}</b>` : "", ...n.lines.map(text)].filter(Boolean).join("<br/>");
+		lines.push(`  ${n.alias}["${body}"]`);
+		if (n.link) lines.push(`  ${n.alias} -.- ${a(n.link)}`);
+	}
 	lines.push("  classDef external fill:#e5e7eb,stroke:#6b7280,color:#111827");
 	if (external.length) lines.push(`  class ${external.join(",")} external`);
+	if (notes.length) lines.push("  classDef note fill:#fef9c3,stroke:#ca8a04,color:#111827", `  class ${notes.map((n) => n.alias).join(",")} note`);
 	if (linkStyles.length) lines.push(`  linkStyle ${linkStyles.join(",")} stroke-dasharray: 6 4`);
 	return `${lines.join("\n")}\n`;
 }
@@ -12784,6 +13020,19 @@ function deploymentLines(model, view, a) {
 	for (const root of deploymentTree(model, view)) emit(root, "");
 	return lines;
 }
+/** Las notas del lienzo: una nota suelta de PlantUML, unida con una línea al elemento del que habla. */
+function noteLines(model, view, aliases) {
+	const notes = viewNotes(model, view, aliases);
+	if (!notes.length) return [];
+	const clean = (s) => s.replace(/"/g, "'");
+	const lines = [""];
+	for (const n of notes) {
+		const body = [n.frame ? `<b>${clean(n.frame.name)}</b>` : "", ...n.lines.map(clean)].filter(Boolean).join("\\n");
+		lines.push(`note "${body}" as ${n.alias}`);
+		if (n.link) lines.push(`${n.alias} .. ${aliases.get(n.link)}`);
+	}
+	return lines;
+}
 function viewToPlantUml(model, view, aliases = aliasMap(model)) {
 	const a = (id) => aliases.get(id);
 	if (view.level === "deployment") {
@@ -12802,7 +13051,7 @@ function viewToPlantUml(model, view, aliases = aliasMap(model)) {
 			const tags = edge.implied ? ", $tags=\"implicita\"" : "";
 			lines.push(`${fn}(${a(edge.from)}, ${a(edge.to)}, ${str$1(edgeLabel(edge))}, ${str$1(protocolsText(edge.relations))}${tags})`);
 		}
-		lines.push("", "@enduml");
+		lines.push(...noteLines(model, view, aliases), "", "@enduml");
 		return `${lines.join("\n")}\n`;
 	}
 	const lines = [
@@ -12834,7 +13083,7 @@ function viewToPlantUml(model, view, aliases = aliasMap(model)) {
 		const tags = edge.implied ? ", $tags=\"implicita\"" : "";
 		lines.push(`${fn}(${a(edge.from)}, ${a(edge.to)}, ${str$1(edgeLabel(edge))}, ${str$1(protocolsText(edge.relations))}${tags})`);
 	}
-	lines.push("", "@enduml");
+	lines.push(...noteLines(model, view, aliases), "", "@enduml");
 	return `${lines.join("\n")}\n`;
 }
 function toPlantUml(model, viewId) {
@@ -20443,7 +20692,17 @@ nodes:              # posición (esquina superior izquierda) de cada elemento ub
   payments-db: { x: 320, y: 0, w: 224, h: 120 }
 edges:              # opcional: estilo de las relaciones que se apartan del default
   payments-api--payments-db: { shape: step }
+notes:              # opcional: textos a la vista en el diagrama (salen en la exportación)
+  sin-salida: { element: payments-db, x: 240, y: 0, tone: warn, text: Sin salida a Internet }
 \`\`\`
+
+Una **nota** (\`notes\`) dice lo que el diagrama tiene que mostrar y no es un elemento ni una
+relación: una restricción ("Sin ruteo entre redes"), una decisión, algo que falta definir. Lleva
+\`text\`, \`x\`/\`y\` (relativos al elemento si tiene \`element\`, que tiene que estar en \`nodes\`) y,
+opcionales, \`w\` y \`tone\` (\`neutral\`, \`accent\`, \`ok\`, \`warn\`, \`danger\`, \`violet\`). Con la CLI:
+\`aegon note <lienzo> "<texto>" --on <elemento> --tone warn\`. No la uses para lo que tiene campo
+propio (un flujo bloqueado es \`policy: denied\`); un comentario, en cambio, es una conversación de
+revisión y no se exporta.
 
 ## Reglas
 
@@ -20552,9 +20811,18 @@ const ORDER = {
 		"description",
 		"nodes",
 		"edges",
+		"notes",
 		"expanded",
 		"folded",
 		"extensions"
+	],
+	note: [
+		"element",
+		"x",
+		"y",
+		"w",
+		"tone",
+		"text"
 	],
 	store: [
 		"engine",
@@ -20709,6 +20977,7 @@ function canonicalView(view) {
 	const value = { ...view };
 	value.nodes = orderedRecord(view.nodes, (l) => ordered(l, ORDER.layout));
 	if (view.edges) value.edges = orderedRecord(view.edges, (e) => ordered(e, ORDER.edge));
+	if (view.notes) value.notes = orderedRecord(view.notes, (n) => ordered(n, ORDER.note));
 	if (view.folded) value.folded = orderedRecord(view.folded, (inner) => orderedRecord(inner, (l) => ordered(l, ORDER.layout)));
 	return ordered(value, ORDER.view);
 }
@@ -110462,6 +110731,66 @@ function planConnect(model, input) {
 		result: "updated"
 	};
 }
+/**
+* Pone, cambia o quita una nota de un lienzo: un texto siempre a la vista, que también sale en la
+* exportación. Con `on`, queda anclada a ese elemento.
+*/
+function planNote(model, input) {
+	const view = resolveRef(sortedValues(model.views), input.view, "lienzo");
+	const prev = input.id ? view.notes?.[input.id] : void 0;
+	if (input.remove) {
+		if (!input.id) throw new WorkspaceError("invalid-note", "Para quitar una nota hay que decir cuál (--id)");
+		if (!prev) throw new WorkspaceError("not-found", `No existe la nota "${input.id}" en el lienzo "${view.name}"`);
+		return {
+			op: {
+				type: "view.note",
+				view: view.id,
+				id: input.id,
+				note: null
+			},
+			view: view.id,
+			id: input.id,
+			result: "removed",
+			note: null
+		};
+	}
+	if (input.tone !== void 0 && !NOTE_TONES.includes(input.tone)) throw new WorkspaceError("invalid-note", `Tono inválido "${input.tone}": usá ${NOTE_TONES.join(", ")}`);
+	if (input.width !== void 0 && !(input.width > 0)) throw new WorkspaceError("invalid-note", "El ancho de la nota tiene que ser un número mayor que cero");
+	const text = input.text?.trim() || prev?.text;
+	if (!text) throw new WorkspaceError("invalid-note", "Falta el texto de la nota");
+	const id = input.id ?? nextNoteId(view);
+	let element = prev?.element;
+	if (input.on !== void 0) {
+		const el = resolveRef(sortedValues(model.elements), input.on, "elemento");
+		if (!view.nodes[el.id]) throw new WorkspaceError("missing-node", `"${el.name}" no está en el lienzo "${view.name}": ubicalo primero (place) o dejá la nota suelta`);
+		element = el.id;
+	}
+	const base = {
+		x: 0,
+		y: 0,
+		...prev,
+		text
+	};
+	const tone = input.tone ?? prev?.tone;
+	if (tone && tone !== "neutral") base.tone = tone;
+	else delete base.tone;
+	if (input.width !== void 0) base.w = Math.round(input.width);
+	const moved = input.on !== void 0 && element !== prev?.element;
+	const note = noteAt(view, base, input.at ?? (prev && !moved ? notePosition(view, prev) : freeNotePosition(model, view, base, element)), element);
+	const same = !!prev && JSON.stringify(Object.entries(prev).sort()) === JSON.stringify(Object.entries(note).sort());
+	return {
+		op: same ? null : {
+			type: "view.note",
+			view: view.id,
+			id,
+			note
+		},
+		view: view.id,
+		id,
+		result: same ? "unchanged" : prev ? "updated" : "created",
+		note
+	};
+}
 /** ELK en Node (`elkjs`): el mismo layout que la app, que lo corre en un Web Worker. */
 async function runElkNode(graph) {
 	const { default: ELK } = await Promise.resolve().then(() => __toESM(require_elk_bundled(), 1));
@@ -110522,6 +110851,34 @@ async function add(io, ws, input, opts) {
 	io.stdout(`✓ ${KIND_LABEL[element.kind]} "${element.name}" agregado (${plan.id})${parent}\n`);
 	if (plan.view && plan.position) io.stdout(`  ubicado en ${plan.view} (${plan.position.x}, ${plan.position.y})\n`);
 	io.stdout(`  ${planSummary(written)}\n`);
+	return 0;
+}
+const NOTE_RESULT = {
+	created: "Nota agregada",
+	updated: "Nota actualizada",
+	removed: "Nota quitada",
+	unchanged: "Sin cambios en la nota"
+};
+/** `aegon note <lienzo> [texto]` */
+async function note(io, ws, input, opts) {
+	const plan = planNote(ws.model, input);
+	const written = plan.op ? (await ws.apply(plan.op)).plan : null;
+	if (opts.json) {
+		json(io, {
+			result: plan.result,
+			view: plan.view,
+			id: plan.id,
+			note: plan.note,
+			...written ? planJson(written) : {
+				written: [],
+				deleted: []
+			}
+		});
+		return 0;
+	}
+	const on = plan.note?.element ? `, sobre ${ws.model.elements[plan.note.element]?.name ?? plan.note.element}` : "";
+	io.stdout(`✓ ${NOTE_RESULT[plan.result]}: ${plan.id} en ${plan.view}${on}\n`);
+	if (written) io.stdout(`  ${planSummary(written)}\n`);
 	return 0;
 }
 const RESULT_TEXT = {
@@ -111229,6 +111586,47 @@ existe, se completa con lo indicado.`,
 				policy: oneOf(v.policy, POLICIES, "policy"),
 				when: str(v.when),
 				status: oneOf(v.status, STATUSES, "status")
+			}, { json: !!v.json });
+		}
+	},
+	note: {
+		usage: "note <lienzo> [texto]",
+		summary: "Pone una nota en un lienzo: un texto siempre a la vista, que también sale al exportar",
+		help: `Opciones:
+  --on <elemento>          El elemento del que habla: la nota queda anclada a él y se mueve con él
+                           (adentro si es un nodo o un grupo; al lado, unida por una línea, si no)
+  --at <x,y>               Posición en el lienzo (con negativos, --at=-200,900). Sin la opción, un lugar libre
+  --tone <tono>            neutral (gris, por defecto), accent (azul), ok (verde), warn (ámbar),
+                           danger (rojo) o violet
+  --width <px>             Ancho de la nota (220 por defecto); el alto lo da el texto
+  --id <nota>              Cambia esa nota en vez de crear una (el texto es opcional)
+  --remove                 Quita la nota indicada con --id
+
+El texto admite **negrita**, \`código\`, listas con "-" y saltos de línea.`,
+		options: {
+			on: { type: "string" },
+			at: { type: "string" },
+			tone: { type: "string" },
+			width: { type: "string" },
+			id: { type: "string" },
+			remove: { type: "boolean" }
+		},
+		run: async (io, pos, v) => {
+			if (pos.length < 1 || pos.length > 2) throw new UsageError("Uso: aegon note <lienzo> [texto]");
+			const at = str(v.at)?.split(",").map((n) => Number(n.trim()));
+			if (at && (at.length !== 2 || at.some((n) => !Number.isFinite(n)))) throw new UsageError("--at tiene que ser x,y (por ejemplo 120,340)");
+			return note(io, await openWorkspace(io, v), {
+				view: pos[0],
+				text: pos[1],
+				on: str(v.on),
+				at: at ? {
+					x: at[0],
+					y: at[1]
+				} : void 0,
+				tone: str(v.tone),
+				width: num(v.width, "width"),
+				id: str(v.id),
+				remove: !!v.remove
 			}, { json: !!v.json });
 		}
 	},

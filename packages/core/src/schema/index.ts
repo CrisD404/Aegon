@@ -475,6 +475,27 @@ export const NodeLayout = z.object({
 });
 export type NodeLayout = z.infer<typeof NodeLayout>;
 
+/** Tono de una nota: sin valor, neutro (gris). */
+export const NOTE_TONES = ['neutral', 'accent', 'ok', 'warn', 'danger', 'violet'] as const;
+export const NoteTone = z.enum(NOTE_TONES);
+export type NoteTone = z.infer<typeof NoteTone>;
+
+/** Nota de un lienzo: un texto siempre a la vista, que también sale en la exportación. */
+export const ViewNote = z.object({
+  /**
+   * Posición en el lienzo. Con `element`, es relativa a la esquina del elemento (la nota se mueve
+   * con él); sin `element`, es absoluta.
+   */
+  x: z.number(),
+  y: z.number(),
+  /** Ancho; por defecto 220. El alto lo da el texto. */
+  w: z.number().positive().optional(),
+  element: Id.optional(),
+  text: z.string().min(1),
+  tone: NoteTone.optional(),
+});
+export type ViewNote = z.infer<typeof ViewNote>;
+
 export const EdgeShape = z.enum(['curved', 'straight', 'step']);
 export type EdgeShape = z.infer<typeof EdgeShape>;
 
@@ -531,6 +552,8 @@ export const View = z.object({
   nodes: z.record(Id, NodeLayout),
   /** Estilo por relación (solo para las que se apartan del default). */
   edges: z.record(Id, EdgeStyle).optional(),
+  /** Notas del lienzo: textos siempre a la vista, indexados por un ID propio del lienzo. */
+  notes: z.record(Id, ViewNote).optional(),
   /**
    * Sistemas o contenedores que este lienzo muestra abiertos en el lugar: un marco con sus hijos
    * adentro. Así un mismo lienzo puede mostrar varios niveles C4 a la vez.

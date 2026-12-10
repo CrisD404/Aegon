@@ -16,6 +16,7 @@ import {
   MESSAGE_BROKERS,
   OpError,
   PROTOCOLS,
+  NOTE_TONES,
   POLICIES,
   RISKS,
   STATUSES,
@@ -72,6 +73,7 @@ import {
   planCreateFlow,
   planDeleteFlow,
   planLayout,
+  planNote,
   planPlace,
   planReplyComment,
   planResolveComment,
@@ -385,7 +387,7 @@ export function registerTools(server: McpServer, session: Session): void {
     {
       title: 'Ver lienzo',
       description:
-        'Un lienzo: nodos ubicados (con posición y tamaño), relaciones visibles (las implícitas se dibujan entre ancestros) y elementos que todavía se pueden ubicar.',
+        'Un lienzo: nodos ubicados (con posición y tamaño), relaciones visibles (las implícitas se dibujan entre ancestros), notas (textos a la vista en el diagrama) y elementos que todavía se pueden ubicar.',
       inputSchema: z.object({ id: ref('lienzo') }),
       annotations: READ,
     },
@@ -408,6 +410,7 @@ export function registerTools(server: McpServer, session: Session): void {
           ...(e.projected ? { projected: true } : {}),
           ...(e.bidirectional ? { bidirectional: true } : {}),
         })),
+        ...(view.notes ? { notes: Object.entries(view.notes).sort(([a], [b]) => a.localeCompare(b)).map(([id, n]) => ({ id, ...n })) } : {}),
         placeable: { total: placeable.length, elements: placeable.slice(0, 50).map((el) => ({ id: el.id, kind: el.kind, name: el.name })) },
       };
     }),
@@ -808,6 +811,33 @@ export function registerTools(server: McpServer, session: Session): void {
       const plan = planPlace(ws.model, args.view, args.elements ?? [], args.positions ?? {});
       if (!plan.op) return { ok: true, summary: 'Nada que ubicar', view: plan.view, skipped: plan.skipped, written: [], deleted: [] };
       return apply(ws, plan.op, `${Object.keys(plan.nodes).length} elemento(s) ubicados en ${plan.view}`, { view: plan.view, nodes: plan.nodes, skipped: plan.skipped });
+    }),
+  );
+
+  server.registerTool(
+    'set_note',
+    {
+      title: 'Nota de un lienzo',
+      description:
+        'Pone, cambia o quita una nota de un lienzo: un texto siempre a la vista en el diagrama, que también sale en la exportación (PNG/PDF). Sirve para lo que el diagrama tiene que decir y no es un elemento ni una relación ("Sin ruteo entre redes", "Pendiente de definir con Redes"). Con `on`, queda anclada a ese elemento y se mueve con él. Sin `id` crea una nota; con `id` cambia esa (solo los campos indicados) o, con `remove`, la quita.',
+      inputSchema: z.object({
+        view: ref('lienzo'),
+        id: z.string().optional().describe('Nota existente (clave en `notes` del lienzo). Sin valor, crea una'),
+        text: z.string().optional().describe('Texto. Admite **negrita**, `código`, listas con "-" y saltos de línea'),
+        on: z.string().optional().describe('ID o nombre del elemento del que habla (tiene que estar en el lienzo)'),
+        at: z.object({ x: z.number(), y: z.number() }).optional().describe('Posición absoluta en el lienzo. Sin valor, un lugar libre'),
+        tone: z.enum(NOTE_TONES).optional().describe('neutral (gris, por defecto), accent (azul), ok (verde), warn (ámbar), danger (rojo), violet'),
+        width: z.number().positive().optional().describe('Ancho en px (220 por defecto)'),
+        remove: z.boolean().optional(),
+      }),
+      annotations: WRITE,
+    },
+    write(async (ws, args: { view: string; id?: string; text?: string; on?: string; at?: { x: number; y: number }; tone?: string; width?: number; remove?: boolean }) => {
+      const plan = planNote(ws.model, args);
+      const extra = { result: plan.result, view: plan.view, id: plan.id, note: plan.note };
+      if (!plan.op) return { ok: true, summary: `La nota ${plan.id} ya estaba así`, ...extra, written: [], deleted: [] };
+      const what = plan.result === 'removed' ? 'quitada de' : plan.result === 'created' ? 'agregada a' : 'actualizada en';
+      return apply(ws, plan.op, `Nota ${plan.id} ${what} ${plan.view}`, extra);
     }),
   );
 

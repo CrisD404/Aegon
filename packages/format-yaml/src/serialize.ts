@@ -35,7 +35,8 @@ const ORDER = {
   relation: ['id', 'from', 'to', 'label', 'description', 'protocols', 'ports', 'direction', 'back', 'policy', 'when', 'calls', 'status', 'tags', 'properties', 'extensions'],
   back: ['label', 'protocols', 'ports'],
   protocol: ['id', 'ports', 'policy', 'when'],
-  view: ['id', 'name', 'level', 'scope', 'environment', 'description', 'nodes', 'edges', 'expanded', 'folded', 'extensions'],
+  view: ['id', 'name', 'level', 'scope', 'environment', 'description', 'nodes', 'edges', 'notes', 'expanded', 'folded', 'extensions'],
+  note: ['element', 'x', 'y', 'w', 'tone', 'text'],
   store: ['engine', 'customEngine', 'customIcon', 'type', 'version', 'managed'],
   bus: ['broker', 'customBroker', 'customIcon', 'type', 'topics'],
   group: ['provider', 'region', 'account', 'cidr'],
@@ -104,6 +105,7 @@ export function canonicalView(view: View): Record<string, unknown> {
   const value: Record<string, unknown> = { ...view };
   value.nodes = orderedRecord(view.nodes, (l) => ordered(l, ORDER.layout));
   if (view.edges) value.edges = orderedRecord(view.edges, (e) => ordered(e, ORDER.edge));
+  if (view.notes) value.notes = orderedRecord(view.notes, (n) => ordered(n, ORDER.note));
   if (view.folded) value.folded = orderedRecord(view.folded, (inner) => orderedRecord(inner, (l) => ordered(l, ORDER.layout)));
   return ordered(value, ORDER.view);
 }

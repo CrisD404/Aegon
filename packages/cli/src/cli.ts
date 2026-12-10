@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { OpError, POLICIES, RISKS, STATUSES, type Policy, type Risk, type Status } from '@aegon/core';
 import { lint, validate } from './commands/check.ts';
 import { diff } from './commands/diff.ts';
-import { add, connect, layout } from './commands/edit.ts';
+import { add, connect, layout, note } from './commands/edit.ts';
 import { exportCommand, exportFlowCommand } from './commands/export.ts';
 import { comments, flow, flows } from './commands/flows.ts';
 import { init } from './commands/init.ts';
@@ -272,6 +272,33 @@ existe, se completa con lo indicado.`,
           when: str(v.when),
           status: oneOf<Status>(v.status, STATUSES, 'status'),
         },
+        { json: !!v.json },
+      );
+    },
+  },
+  note: {
+    usage: 'note <lienzo> [texto]',
+    summary: 'Pone una nota en un lienzo: un texto siempre a la vista, que también sale al exportar',
+    help: `Opciones:
+  --on <elemento>          El elemento del que habla: la nota queda anclada a él y se mueve con él
+                           (adentro si es un nodo o un grupo; al lado, unida por una línea, si no)
+  --at <x,y>               Posición en el lienzo (con negativos, --at=-200,900). Sin la opción, un lugar libre
+  --tone <tono>            neutral (gris, por defecto), accent (azul), ok (verde), warn (ámbar),
+                           danger (rojo) o violet
+  --width <px>             Ancho de la nota (220 por defecto); el alto lo da el texto
+  --id <nota>              Cambia esa nota en vez de crear una (el texto es opcional)
+  --remove                 Quita la nota indicada con --id
+
+El texto admite **negrita**, \`código\`, listas con "-" y saltos de línea.`,
+    options: { on: { type: 'string' }, at: { type: 'string' }, tone: { type: 'string' }, width: { type: 'string' }, id: { type: 'string' }, remove: { type: 'boolean' } },
+    run: async (io, pos, v) => {
+      if (pos.length < 1 || pos.length > 2) throw new UsageError('Uso: aegon note <lienzo> [texto]');
+      const at = str(v.at)?.split(',').map((n) => Number(n.trim()));
+      if (at && (at.length !== 2 || at.some((n) => !Number.isFinite(n)))) throw new UsageError('--at tiene que ser x,y (por ejemplo 120,340)');
+      return note(
+        io,
+        await openWorkspace(io, v),
+        { view: pos[0]!, text: pos[1], on: str(v.on), at: at ? { x: at[0]!, y: at[1]! } : undefined, tone: str(v.tone), width: num(v.width, 'width'), id: str(v.id), remove: !!v.remove },
         { json: !!v.json },
       );
     },

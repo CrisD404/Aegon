@@ -188,6 +188,14 @@ describe('ubicación de etiquetas', () => {
     expect(frameTitleRect(plain, frame).h).toBeLessThan(frameTitleRect(withIds, frame).h);
     expect(frameTitleRect(withIds, frame).h).toBeGreaterThanOrEqual(56);
     expect(frameTitleRect(withIds, frame).h).toBeLessThanOrEqual(64);
+    // La descripción de un nodo suma hasta dos renglones a la franja, y nada en un sistema abierto.
+    const short = frameTitleRect({ ...plain, description: 'Sitio principal.' }, frame);
+    const long = frameTitleRect({ ...plain, description: 'Appliance virtual que mide la red de cajeros y de sucursales, sin ruteo entre ellas, con una interfaz en cada red.' }, frame);
+    expect(short.h).toBe(frameTitleRect(plain, frame).h + 16);
+    expect(long.h).toBe(frameTitleRect(plain, frame).h + 30);
+    expect(long.w).toBeGreaterThan(short.w);
+    expect(long.w).toBeLessThanOrEqual(frame.w / 2);
+    expect(frameTitleRect({ ...system, description: 'Banca por Internet.' }, frame)).toEqual(frameTitleRect(system, frame));
     // Nunca más ancha que el marco.
     expect(frameTitleRect({ ...plain, name: 'x'.repeat(200) }, frame).w).toBeLessThanOrEqual(frame.w);
   });

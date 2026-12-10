@@ -6,6 +6,7 @@ import {
   INFRA_TYPES,
   INSTANCE_OF_KINDS,
   MESSAGE_BROKERS,
+  NOTE_TONES,
   NODE_TYPES,
   POLICIES,
   PROTOCOLS,
@@ -20,9 +21,13 @@ import {
   findEngine,
   findProtocol,
   findTechnology,
+  freeNotePosition,
   freePositions,
   interfaceDiagnostics,
   nextInterfaceName,
+  nextNoteId,
+  noteAt,
+  notePosition,
   placementProblem,
   relationBackWith,
   relationBetween,
@@ -42,12 +47,14 @@ import {
   type NodeType,
   type Model,
   type NodeLayout,
+  type NoteTone,
   type Op,
   type Policy,
   type Relation,
   type RelationPatch,
   type Risk,
   type Status,
+  type ViewNote,
   elkArrangeOp,
   type ElkGraphNode,
 } from '@aegon/core';
@@ -450,6 +457,67 @@ export function planPlace(model: Model, viewRef: string, ids: readonly string[],
   }
   Object.assign(nodes, freePositions(model, view.id, pending));
   return { op: Object.keys(nodes).length ? { type: 'view.place', view: view.id, nodes } : null, view: view.id, nodes, skipped };
+}
+
+export interface NoteInput {
+  view: string;
+  /** Nota existente a cambiar o quitar; sin valor, es una nota nueva. */
+  id?: string;
+  text?: string;
+  /** Elemento del que habla: la nota queda anclada a él y se mueve con él. */
+  on?: string;
+  /** Posición absoluta en el lienzo; sin valor, un lugar libre. */
+  at?: { x: number; y: number };
+  tone?: string;
+  width?: number;
+  remove?: boolean;
+}
+
+export interface NotePlan {
+  op: Op | null;
+  view: Id;
+  id: Id;
+  result: 'created' | 'updated' | 'removed' | 'unchanged';
+  note: ViewNote | null;
+}
+
+/**
+ * Pone, cambia o quita una nota de un lienzo: un texto siempre a la vista, que también sale en la
+ * exportación. Con `on`, queda anclada a ese elemento.
+ */
+export function planNote(model: Model, input: NoteInput): NotePlan {
+  const view = resolveRef(sortedValues(model.views), input.view, 'lienzo');
+  const prev = input.id ? view.notes?.[input.id] : undefined;
+  if (input.remove) {
+    if (!input.id) throw new WorkspaceError('invalid-note', 'Para quitar una nota hay que decir cuál (--id)');
+    if (!prev) throw new WorkspaceError('not-found', `No existe la nota "${input.id}" en el lienzo "${view.name}"`);
+    return { op: { type: 'view.note', view: view.id, id: input.id, note: null }, view: view.id, id: input.id, result: 'removed', note: null };
+  }
+  if (input.tone !== undefined && !(NOTE_TONES as readonly string[]).includes(input.tone)) {
+    throw new WorkspaceError('invalid-note', `Tono inválido "${input.tone}": usá ${NOTE_TONES.join(', ')}`);
+  }
+  if (input.width !== undefined && !(input.width > 0)) throw new WorkspaceError('invalid-note', 'El ancho de la nota tiene que ser un número mayor que cero');
+  const text = input.text?.trim() || prev?.text;
+  if (!text) throw new WorkspaceError('invalid-note', 'Falta el texto de la nota');
+  const id = input.id ?? nextNoteId(view);
+
+  let element = prev?.element;
+  if (input.on !== undefined) {
+    const el = resolveRef(sortedValues(model.elements), input.on, 'elemento');
+    if (!view.nodes[el.id]) throw new WorkspaceError('missing-node', `"${el.name}" no está en el lienzo "${view.name}": ubicalo primero (place) o dejá la nota suelta`);
+    element = el.id;
+  }
+  const base: ViewNote = { x: 0, y: 0, ...prev, text };
+  const tone = (input.tone ?? prev?.tone) as NoteTone | undefined;
+  if (tone && tone !== 'neutral') base.tone = tone;
+  else delete base.tone;
+  if (input.width !== undefined) base.w = Math.round(input.width);
+  // Dónde va: donde se pidió; si no, donde estaba; si es nueva (o cambia de elemento), un lugar libre.
+  const moved = input.on !== undefined && element !== prev?.element;
+  const at = input.at ?? (prev && !moved ? notePosition(view, prev) : freeNotePosition(model, view, base, element));
+  const note = noteAt(view, base, at, element);
+  const same = !!prev && JSON.stringify(Object.entries(prev).sort()) === JSON.stringify(Object.entries(note).sort());
+  return { op: same ? null : { type: 'view.note', view: view.id, id, note }, view: view.id, id, result: same ? 'unchanged' : prev ? 'updated' : 'created', note };
 }
 
 /** ELK en Node (`elkjs`): el mismo layout que la app, que lo corre en un Web Worker. */

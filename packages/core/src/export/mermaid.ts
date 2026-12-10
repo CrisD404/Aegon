@@ -2,7 +2,7 @@ import type { Model } from '../model/index.ts';
 import type { Element, Id, View } from '../schema/index.ts';
 import { OpError } from '../ops/index.ts';
 import { KIND_LABEL, allViewEdges } from '../ops/commands.ts';
-import { aliasMap, deploymentDetails, deploymentTree, edgeLabel, edgePolicy, frameView, isExternalDeep, protocolsText, techText, viewsToExport, type DeploymentTreeNode } from './shared.ts';
+import { aliasMap, deploymentDetails, deploymentTree, edgeLabel, edgePolicy, frameView, isExternalDeep, protocolsText, techText, viewNotes, viewsToExport, type DeploymentTreeNode } from './shared.ts';
 import { NODE_TYPE_LABEL, INFRA_TYPE_LABEL } from '../catalog/index.ts';
 
 /**
@@ -96,8 +96,16 @@ export function viewToMermaid(model: Model, view: View, aliases = aliasMap(model
     .filter((el): el is Element => !!el && el.kind !== 'group' && isExternalDeep(model, el))
     .map((el) => a(el.id))
     .sort();
+  // Las notas del lienzo: un recuadro aparte, unido con una línea al elemento del que habla.
+  const notes = viewNotes(model, view, aliases);
+  for (const n of notes) {
+    const body = [n.frame ? `<b>${text(n.frame.name)}</b>` : '', ...n.lines.map(text)].filter(Boolean).join('<br/>');
+    lines.push(`  ${n.alias}["${body}"]`);
+    if (n.link) lines.push(`  ${n.alias} -.- ${a(n.link)}`);
+  }
   lines.push('  classDef external fill:#e5e7eb,stroke:#6b7280,color:#111827');
   if (external.length) lines.push(`  class ${external.join(',')} external`);
+  if (notes.length) lines.push('  classDef note fill:#fef9c3,stroke:#ca8a04,color:#111827', `  class ${notes.map((n) => n.alias).join(',')} note`);
   if (linkStyles.length) lines.push(`  linkStyle ${linkStyles.join(',')} stroke-dasharray: 6 4`);
   return `${lines.join('\n')}\n`;
 }

@@ -55,6 +55,7 @@ import { EdgeMarkers, RelationEdge } from './edges/RelationEdge.tsx';
 import { GHOST_PANEL_WIDTH, GhostPicker } from './GhostPicker.tsx';
 import { Rulers } from './Rulers.tsx';
 import { CanvasContextMenu, type ContextTarget } from './CanvasContextMenu.tsx';
+import { NotesLayer } from './Notes.tsx';
 import { CanvasDock } from './CanvasDock.tsx';
 import { CanvasNav } from './CanvasNav.tsx';
 import { SelectionToolbar } from './SelectionToolbar.tsx';
@@ -1030,6 +1031,7 @@ export function Canvas() {
             <SelectionToolbar />
             <DropTargetMarker id={dropTarget} />
             {view ? <InterfacesLayer model={model} view={view} nodes={nodes} onPick={pickPort} /> : null}
+            {view ? <NotesLayer model={model} view={view} nodes={nodes} readOnly={presenting} /> : null}
             {view ? <FlowOverlay view={view} /> : null}
             {view ? <CommentsLayer view={view} /> : null}
           </ReactFlow>

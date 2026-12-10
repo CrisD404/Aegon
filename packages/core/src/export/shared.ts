@@ -5,6 +5,36 @@ import { OpError } from '../ops/index.ts';
 import { levelRank } from '../rules/hierarchy.ts';
 import type { ViewEdge } from '../ops/commands.ts';
 
+/** Una nota del lienzo para los formatos de texto: sin marcas, y con el elemento del que habla. */
+export interface ExportNote {
+  alias: string;
+  lines: string[];
+  /** Elemento al que está anclada, si se puede unir con una línea (no es un marco). */
+  link?: Id;
+  /** Marco al que está anclada: no se le puede tirar una línea, así que el texto lo nombra. */
+  frame?: Element;
+}
+
+/** Notas del lienzo, en orden, con un alias que no choca con los de los elementos. */
+export function viewNotes(model: Model, view: View, aliases: ReadonlyMap<Id, string>): ExportNote[] {
+  const taken = new Set(aliases.values());
+  return Object.entries(view.notes ?? {})
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([, note], i) => {
+      let alias = `nota${i + 1}`;
+      while (taken.has(alias)) alias += '_';
+      taken.add(alias);
+      const lines = note.text
+        .split(/\r?\n/)
+        .map((l) => l.replace(/\*\*|`/g, '').replace(/^\s*-\s+/, '• ').trim())
+        .filter(Boolean);
+      const el = note.element && view.nodes[note.element] ? model.elements[note.element] : undefined;
+      if (!el) return { alias, lines };
+      const frame = el.kind === 'node' || el.kind === 'group' || el.id === view.scope || !!view.expanded?.includes(el.id);
+      return frame ? { alias, lines, frame: el } : { alias, lines, link: el.id };
+    });
+}
+
 /** Identificadores seguros para otros lenguajes (`[A-Za-z0-9_]`, sin empezar con número), únicos. */
 export function aliasMap(model: Model, reserved: ReadonlySet<string> = new Set()): Map<Id, string> {
   const out = new Map<Id, string>();

@@ -117,6 +117,7 @@ En Claude Desktop, Cursor u otro cliente MCP la configuración es la misma (`com
 | `place` / `unplace` | Ubica o quita elementos existentes de un lienzo |
 | `layout_view` | Orden automático por capas (lo mismo que `Shift+L` en la app) |
 | `set_edge_style` | Forma de una relación (curved, straight, step) u ocultarla en un lienzo |
+| `set_note` | Nota de un lienzo: un texto a la vista en el diagrama, que sale en la exportación. Con `on` queda anclada a un elemento; con `id` cambia una existente y con `remove` la quita |
 | `update_workspace` | Nombre, descripción, organización, lienzo por defecto |
 | `list_flows` / `get_flow` | Flujos (recorridos paso a paso); `get_flow` trae el YAML del flujo, los pasos numerados como en la app (`1`, `5A.2`) con su título visible y la relación que dibuja cada mensaje, el texto legible y sus avisos |
 | `create_flow` | Crea un flujo, vacío o con sus pasos; `view` es el lienzo donde arranca la presentación |
@@ -283,6 +284,7 @@ Los elementos y lienzos se indican por ID o por nombre.
 | `aegon add <kind> <nombre> [--parent] [--view] …` | Agrega un elemento (`aegon add --help` lista todas las opciones) |
 | `aegon connect <desde> <hasta> [--label] [--protocols a,b]` | Conecta dos elementos (una relación por par) |
 | `aegon layout <lienzo> [--ids a,b]` | Ordena un lienzo automáticamente |
+| `aegon note <lienzo> [texto] [--on <elemento>] [--tone <tono>]` | Pone una nota en un lienzo (con `--id`, la cambia; con `--remove`, la quita) |
 | `aegon diff [ref]` | Cambios semánticos del modelo respecto de un commit (`HEAD` por defecto) |
 | `aegon export mermaid\|plantuml-c4\|structurizr\|json [--view] [-o archivo]` | Exporta |
 | `aegon flows [--element id]` | Lista los flujos (pasos y lienzo de cada uno) |

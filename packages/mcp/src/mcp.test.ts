@@ -57,7 +57,7 @@ describe('servidor MCP', () => {
       [
         'add_element', 'analyze', 'connect', 'create_child_view', 'create_view', 'export', 'get_element', 'get_relation',
         'get_view', 'get_workspace', 'layout_view', 'list_elements', 'list_relations', 'list_views', 'place',
-        'remove_element', 'remove_relation', 'remove_view', 'search_catalog', 'set_edge_style', 'unplace', 'update_element',
+        'remove_element', 'remove_relation', 'remove_view', 'search_catalog', 'set_edge_style', 'set_note', 'unplace', 'update_element',
         'update_relation', 'update_view', 'update_workspace', 'validate', 'simulate',
         'list_flows', 'get_flow', 'create_flow', 'add_flow_step', 'update_flow', 'delete_flow',
         'list_comments', 'add_comment', 'reply_comment', 'resolve_comment', 'delete_comment',
@@ -611,5 +611,36 @@ describe('política de los flujos por MCP', () => {
     expect((await modelOnDisk(dir)).relations['web--core']).toMatchObject({ policy: 'denied' });
     const bad = await mcp.call('connect', { from: 'customer', to: 'api', policy: 'bloqueado' });
     expect(bad.isError).toBe(true);
+  });
+});
+
+describe('notas de un lienzo por MCP', () => {
+  it('set_note pone, cambia y quita una nota, y get_view las trae', async () => {
+    const made = (await mcp.call('set_note', { view: 'banking-containers', text: 'Sin salida a Internet', on: 'api', tone: 'warn' })).json;
+    expect(made).toMatchObject({ ok: true, result: 'created', id: 'nota-1', note: { element: 'api', tone: 'warn', text: 'Sin salida a Internet' }, written: ['views/banking-containers.yaml'] });
+    expect((await mcp.call('get_view', { id: 'banking-containers' })).json.notes).toEqual([{ id: 'nota-1', ...made.note }]);
+
+    const changed = (await mcp.call('set_note', { view: 'banking-containers', id: 'nota-1', text: 'Sale solo por el proxy', tone: 'neutral' })).json;
+    expect(changed.result).toBe('updated');
+    expect(changed.note).toEqual({ element: 'api', x: made.note.x, y: made.note.y, text: 'Sale solo por el proxy' });
+    expect((await mcp.call('set_note', { view: 'banking-containers', id: 'nota-1' })).json).toMatchObject({ result: 'unchanged', written: [] });
+
+    // Al sacar el elemento del lienzo, la nota queda suelta en el mismo lugar.
+    await mcp.call('unplace', { view: 'banking-containers', elements: ['api'] });
+    const loose = (await modelOnDisk(dir)).views['banking-containers']!.notes!['nota-1']!;
+    expect(loose.element).toBeUndefined();
+
+    expect((await mcp.call('set_note', { view: 'banking-containers', id: 'nota-1', remove: true })).json.result).toBe('removed');
+    expect((await modelOnDisk(dir)).views['banking-containers']!.notes).toBeUndefined();
+    expect((await mcp.call('get_view', { id: 'banking-containers' })).json.notes).toBeUndefined();
+  });
+
+  it('set_note explica lo que falta', async () => {
+    const noText = await mcp.call('set_note', { view: 'landscape' });
+    expect(noText.isError).toBe(true);
+    expect(noText.text).toContain('Falta el texto');
+    const notThere = await mcp.call('set_note', { view: 'landscape', text: 'Hola', on: 'api' });
+    expect(notThere.isError).toBe(true);
+    expect(notThere.text).toContain('no está en el lienzo');
   });
 });

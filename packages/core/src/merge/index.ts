@@ -1,6 +1,7 @@
 import type { Model } from '../model/index.ts';
 import type { Comment, Element, Flow, Id, Relation, View } from '../schema/index.ts';
 import { commentLabel, deepEqual } from '../diff/index.ts';
+import { withLooseNotes } from '../layout/notes.ts';
 
 /**
  * Merge semántico de tres vías (base, nuestro, de ellos) por entidad y, dentro de cada entidad,
@@ -149,7 +150,7 @@ export function mergeModels(base: Model, ours: Model, theirs: Model): MergeResul
   if (Object.keys(flows).length) merged.flows = flows;
   if (Object.keys(comments).length) merged.comments = comments;
   if (Object.keys(passthrough).length) merged.passthrough = passthrough;
-  const repaired = repairModel(merged);
+  const repaired = repairModel(merged, [ours, theirs, base]);
   return { merged: repaired.model, conflicts, repairs: repaired.notes };
 }
 
@@ -229,16 +230,18 @@ export function applyResolutions(
     for (const f of conflict.fields) value = setPath(value, f.path, getPath(sourceValue, f.path));
     target[conflict.id] = value;
   }
-  const repaired = repairModel(model);
+  const repaired = repairModel(model, [ours, theirs]);
   return { model: repaired.model, repairs: repaired.notes };
 }
 
 /**
  * Integridad después de un merge: quita relaciones con extremos inexistentes o repetidas para el
  * mismo par, nodos y estilos de lienzos que apuntan a cosas borradas, lienzos cuyo elemento
- * abierto ya no existe y referencias a grupos o padres borrados.
+ * abierto ya no existe y referencias a grupos o padres borrados. Las notas ancladas a algo que el
+ * lienzo dejó de ubicar quedan sueltas donde estaban: `sources` son los modelos de donde sale la
+ * posición que tenía ese elemento (el primero que la tenga).
  */
-export function repairModel(model: Model): { model: Model; notes: string[] } {
+export function repairModel(model: Model, sources: readonly Model[] = []): { model: Model; notes: string[] } {
   const notes: string[] = [];
   const elements: Record<Id, Element> = {};
   for (const [id, el] of Object.entries(model.elements)) {
@@ -295,7 +298,8 @@ export function repairModel(model: Model): { model: Model; notes: string[] } {
     }
     if (Object.keys(folded).length) next.folded = folded;
     else delete next.folded;
-    views[id] = next;
+    const before = Object.assign({}, ...[...sources].reverse().map((s) => s.views[id]?.nodes ?? {}), view.nodes) as View['nodes'];
+    views[id] = withLooseNotes(next, { nodes: before });
   }
 
   const workspace = { ...model.workspace };

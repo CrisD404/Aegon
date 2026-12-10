@@ -27,6 +27,7 @@ import {
   Plus,
   Redo2,
   Spline,
+  StickyNote,
   Trash2,
   Wand2,
   Server,
@@ -54,6 +55,7 @@ import { openNewDeploymentView, openTemplates, saveSelectionAsTemplate } from '.
 import { IMPLIED_PREFIX } from './derive.ts';
 import { addStep } from '../lib/flow-actions.ts';
 import { startCommentAt } from './Comments.tsx';
+import { addNoteAt } from './Notes.tsx';
 import { canvasApi } from './api.ts';
 
 export type ContextTarget = {
@@ -63,9 +65,9 @@ export type ContextTarget = {
   client: { x: number; y: number };
 };
 
-function Item({ icon, children, shortcut, onSelect, danger, disabled }: { icon?: ReactNode; children: ReactNode; shortcut?: string; onSelect: () => void; danger?: boolean; disabled?: boolean }) {
+function Item({ icon, children, shortcut, onSelect, danger, disabled, 'data-testid': testId }: { icon?: ReactNode; children: ReactNode; shortcut?: string; onSelect: () => void; danger?: boolean; disabled?: boolean; 'data-testid'?: string }) {
   return (
-    <ContextMenu.Item className="menu-item" onSelect={onSelect} data-danger={danger || undefined} disabled={disabled}>
+    <ContextMenu.Item className="menu-item" onSelect={onSelect} data-danger={danger || undefined} disabled={disabled} data-testid={testId}>
       {icon ?? <span className="w-[14px]" />}
       {children}
       {shortcut ? <span className="shortcut">{shortcut}</span> : null}
@@ -219,6 +221,9 @@ export function CanvasContextMenu({ target, children, onOpenGhost }: { target: C
         <Item icon={<MessageSquarePlus size={14} />} shortcut="C" onSelect={() => view && startCommentAt(view, target.flow, el.id)}>
           Comentar
         </Item>
+        <Item icon={<StickyNote size={14} />} onSelect={() => view && addNoteAt(view, target.flow, el.id)} data-testid="ctx-note">
+          Agregar nota
+        </Item>
         <ContextMenu.Separator className="menu-sep" />
         <Item icon={<EyeOff size={14} />} onSelect={removeSelectionFromView}>Quitar de este lienzo</Item>
         <Item icon={<Trash2 size={14} />} shortcut="Supr" onSelect={deleteSelection} danger>Eliminar</Item>
@@ -277,6 +282,9 @@ export function CanvasContextMenu({ target, children, onOpenGhost }: { target: C
         <Item icon={<ClipboardPaste size={14} />} shortcut="Ctrl V" onSelect={paste}>Pegar</Item>
         <Item icon={<MessageSquarePlus size={14} />} shortcut="C" onSelect={() => view && startCommentAt(view, target.flow, null)} data-testid="ctx-comment-here">
           Comentar aquí
+        </Item>
+        <Item icon={<StickyNote size={14} />} onSelect={() => view && addNoteAt(view, target.flow, null)} data-testid="ctx-note-here">
+          Nota aquí
         </Item>
         <Item icon={<LayoutTemplate size={14} />} onSelect={() => void openTemplates('block')}>Insertar template…</Item>
         <ContextMenu.Separator className="menu-sep" />

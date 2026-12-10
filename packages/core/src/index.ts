@@ -10,6 +10,7 @@ export * from './merge/index.ts';
 export * from './layout/index.ts';
 export * from './layout/elk.ts';
 export * from './layout/expand.ts';
+export * from './layout/notes.ts';
 export * from './demo.ts';
 export * from './analysis/index.ts';
 export * from './export/index.ts';

@@ -172,6 +172,11 @@ export function validateModel(model: Model): Diagnostic[] {
         if (mismatch) out.push({ severity: 'warning', code: 'level-mix', message: `${mismatch} ("${el.name}" en "${view.name}")`, entity });
       }
     }
+    for (const [noteId, note] of Object.entries(view.notes ?? {}).sort(([a], [b]) => a.localeCompare(b))) {
+      if (note.element && !view.nodes[note.element]) {
+        out.push({ severity: 'warning', code: 'note-anchor-missing', message: `La nota "${noteId}" del lienzo "${view.name}" está anclada a "${note.element}", que no está en el lienzo`, entity });
+      }
+    }
   }
 
   // Ambientes y costos: las referencias tienen que apuntar a ambientes del workspace.

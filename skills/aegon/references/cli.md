@@ -70,6 +70,16 @@ Crea la relación `desde → hasta` (ID `<desde>--<hasta>`).
 - Sin `-p`, sugiere protocolos según el destino.
 - Falla con `[not-found]` si un extremo no existe, `[invalid-endpoint]` si es un grupo y `[self-relation]` si los dos extremos son el mismo.
 
+### `note <lienzo> [texto]`
+
+Pone una nota en un lienzo: un recuadro de texto siempre a la vista, que también sale en el PNG y el PDF. El ID es `nota-1`, `nota-2`…
+
+- `--on <elemento>`: el elemento del que habla (tiene que estar en el lienzo). La nota queda anclada a él y se mueve con él: adentro si es un nodo o un grupo; al lado, unida por una línea, si no.
+- `--at <x,y>`: posición en el lienzo (con negativos, `--at=-200,900`). Sin la opción busca un lugar libre.
+- `--tone <neutral|accent|ok|warn|danger|violet>` y `--width <px>` (220 por defecto).
+- `--id <nota>` cambia esa nota (lo que no se indica queda como estaba; el texto es opcional) y `--id <nota> --remove` la quita.
+- Falla con `[missing-node]` si el elemento de `--on` no está en el lienzo y con `[invalid-note]` si falta el texto o el tono no existe.
+
 ### `layout <lienzo>`
 
 Ordena el lienzo con el mismo algoritmo que la app (`Shift+L`): capas de arriba hacia abajo, y marcos de grupos y nodos que envuelven a sus miembros. No falla si no hay nada que mover.

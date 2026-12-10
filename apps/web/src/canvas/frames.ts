@@ -41,6 +41,10 @@ const DEPLOY_NAME_CHAR_W = 7.3; // Inter 12,5 px, 650
 const DEPLOY_CAPTION_CHAR_W = 6.1; // Inter 11 px
 const DEPLOY_IDS_CHAR_W = 6.3; // mono 10,5 px
 const DEPLOY_COUNT_CHAR_W = 6.6; // Inter 11 px, 600
+const DEPLOY_DESC_CHAR_W = 5.9; // Inter 11 px
+/** La descripción de un nodo va bajo su leyenda: hasta dos renglones de este ancho. */
+export const DEPLOY_DESC_MAX_W = 340;
+const DEPLOY_DESC_LINE_H = 14;
 const GROUP_NAME_CHAR_W = 7; // Inter 12 px, 600
 const GROUP_DETAIL_CHAR_W = 6.8; // Inter 12 px, 500
 const BOUNDARY_NAME_CHAR_W = 7.6; // Inter 13 px, 650
@@ -64,13 +68,19 @@ export function frameTitleRect(el: Element, frame: Rect): Rect {
       el.node.instances && el.node.instances > 1
         ? 6 + `×${el.node.instances}`.length * DEPLOY_COUNT_CHAR_W
         : 0;
+    // La descripción entra en el ancho que deja el marco, hasta el máximo; lo que no, se corta.
+    const desc = el.description?.trim() ?? '';
+    const room = Math.max(60, Math.min(DEPLOY_DESC_MAX_W, frame.w - 24 - 26 - 8));
+    const descW = Math.min(desc.length * DEPLOY_DESC_CHAR_W, room);
+    const descLines = desc ? Math.min(2, Math.ceil((desc.length * DEPLOY_DESC_CHAR_W) / room)) : 0;
     const text = Math.max(
       el.name.length * DEPLOY_NAME_CHAR_W + count,
       caption.length * DEPLOY_CAPTION_CHAR_W,
       ids.length * DEPLOY_IDS_CHAR_W,
+      descW,
     );
     w = Math.min(12 + 26 + 8 + text, frame.w - 12);
-    h = 10 + Math.max(26, 16 + 15 + (ids ? 15 : 0));
+    h = 10 + Math.max(26, 16 + 15 + (ids ? 15 : 0) + (descLines ? 2 + descLines * DEPLOY_DESC_LINE_H : 0));
   } else if (el.kind === 'group') {
     // Arriba 10 e izquierda 12; píldora con relleno 6/8, ícono de 14 y separaciones de 6.
     const detail = groupDetail(el);

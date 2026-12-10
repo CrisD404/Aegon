@@ -227,6 +227,8 @@ function describeOp(op: Op): string {
       return 'Mover';
     case 'view.unplace':
       return 'Quitar del lienzo';
+    case 'view.note':
+      return op.note ? 'Editar nota' : 'Eliminar nota';
     case 'view.add':
       return `Crear lienzo ${op.view.name}`;
     case 'view.remove':

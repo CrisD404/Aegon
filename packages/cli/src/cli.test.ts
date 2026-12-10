@@ -547,3 +547,55 @@ describe('aegon connect --policy', () => {
     expect(lint.out + lint.err).toContain('denied-transit');
   });
 });
+
+describe('aegon note', () => {
+  it('pone una nota sobre un elemento, la cambia y la quita', async () => {
+    const dir = tempWorkspace(demoModel());
+    const VIEW = 'datacenter-red-prod';
+    const made = await cli(dir, 'note', VIEW, 'Sin salida a Internet', '--on', 'VLAN de cajeros', '--tone', 'warn', '--json');
+    expect(made.code).toBe(0);
+    const created = JSON.parse(made.out);
+    expect(created).toMatchObject({ result: 'created', view: VIEW, id: 'nota-3', note: { element: 'vlan-cajeros', tone: 'warn', text: 'Sin salida a Internet' } });
+    expect(created.written).toEqual([`views/${VIEW}.yaml`]);
+    // Adentro del marco.
+    const frame = (await modelOnDisk(dir)).views[VIEW]!.nodes['vlan-cajeros']!;
+    expect(created.note.x).toBeGreaterThanOrEqual(0);
+    expect(created.note.y).toBeLessThan(frame.h!);
+
+    // Con --id cambia esa nota: lo que no se dice queda como estaba.
+    const moved = await cli(dir, 'note', VIEW, '--id', 'nota-3', '--at=-200,900', '--width', '300');
+    expect(moved.out).toContain('Nota actualizada');
+    const note = (await modelOnDisk(dir)).views[VIEW]!.notes!['nota-3']!;
+    expect(note).toMatchObject({ element: 'vlan-cajeros', tone: 'warn', w: 300, text: 'Sin salida a Internet' });
+    expect({ x: note.x + frame.x, y: note.y + frame.y }).toEqual({ x: -200, y: 900 });
+    expect((await cli(dir, 'note', VIEW, '--id', 'nota-3', '--width', '300')).out).toContain('Sin cambios');
+    expect((await cli(dir, 'validate')).code).toBe(0);
+
+    expect((await cli(dir, 'note', VIEW, '--id', 'nota-3', '--remove')).out).toContain('Nota quitada');
+    expect(Object.keys((await modelOnDisk(dir)).views[VIEW]!.notes!)).toEqual(['sin-ruteo', 'unica-entrada']);
+  });
+
+  it('suelta, va a un lugar libre o adonde se diga', async () => {
+    const dir = tempWorkspace(sampleModel());
+    expect((await cli(dir, 'note', 'landscape', 'Borrador: falta validar con Seguridad')).code).toBe(0);
+    expect((await cli(dir, 'note', 'landscape', 'Otra', '--at', '40,-120')).code).toBe(0);
+    const notes = (await modelOnDisk(dir)).views.landscape!.notes!;
+    expect(notes['nota-1']).toMatchObject({ text: 'Borrador: falta validar con Seguridad' });
+    expect(notes['nota-1']!.element).toBeUndefined();
+    expect(notes['nota-2']).toEqual({ x: 40, y: -120, text: 'Otra' });
+  });
+
+  it('explica lo que falta sin tocar el disco', async () => {
+    const dir = tempWorkspace(sampleModel());
+    const noText = await cli(dir, 'note', 'landscape');
+    expect(noText.code).not.toBe(0);
+    expect(noText.err).toContain('Falta el texto');
+    const notThere = await cli(dir, 'note', 'landscape', 'Hola', '--on', 'api');
+    expect(notThere.code).not.toBe(0);
+    expect(notThere.err).toContain('no está en el lienzo');
+    expect((await cli(dir, 'note', 'landscape', 'Hola', '--tone', 'rosa')).err).toContain('Tono inválido');
+    expect((await cli(dir, 'note', 'landscape', 'Hola', '--at', 'arriba')).err).toContain('--at');
+    expect((await cli(dir, 'note', 'landscape', '--id', 'nota-9', '--remove')).err).toContain('No existe la nota');
+    expect((await modelOnDisk(dir)).views.landscape!.notes).toBeUndefined();
+  });
+});

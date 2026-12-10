@@ -174,7 +174,17 @@ nodes:              # posición (esquina superior izquierda) de cada elemento ub
   payments-db: { x: 320, y: 0, w: 224, h: 120 }
 edges:              # opcional: estilo de las relaciones que se apartan del default
   payments-api--payments-db: { shape: step }
+notes:              # opcional: textos a la vista en el diagrama (salen en la exportación)
+  sin-salida: { element: payments-db, x: 240, y: 0, tone: warn, text: Sin salida a Internet }
 \`\`\`
+
+Una **nota** (\`notes\`) dice lo que el diagrama tiene que mostrar y no es un elemento ni una
+relación: una restricción ("Sin ruteo entre redes"), una decisión, algo que falta definir. Lleva
+\`text\`, \`x\`/\`y\` (relativos al elemento si tiene \`element\`, que tiene que estar en \`nodes\`) y,
+opcionales, \`w\` y \`tone\` (\`neutral\`, \`accent\`, \`ok\`, \`warn\`, \`danger\`, \`violet\`). Con la CLI:
+\`aegon note <lienzo> "<texto>" --on <elemento> --tone warn\`. No la uses para lo que tiene campo
+propio (un flujo bloqueado es \`policy: denied\`); un comentario, en cambio, es una conversación de
+revisión y no se exporta.
 
 ## Reglas
 

@@ -179,3 +179,29 @@ describe('política de los flujos en el archivo', () => {
     expect(deepEqual(parseWorkspace(files).model, demoModel())).toBe(true);
   });
 });
+
+describe('notas de un lienzo en el archivo', () => {
+  it('van después de los estilos de flechas, con las claves en orden y el texto al final', () => {
+    const { model } = applyOp(sampleModel(), { type: 'view.note', view: 'banking-containers', id: 'nota-1', note: { text: 'Sin salida a Internet', tone: 'warn', w: 260, y: 10, x: 240, element: 'api' } });
+    const files = serializeWorkspace(model);
+    const yaml = files.get('views/banking-containers.yaml')!;
+    expect(yaml).toContain(['notes:', '  nota-1:', '    element: api', '    x: 240', '    y: 10', '    w: 260', '    tone: warn', '    text: Sin salida a Internet'].join('\n'));
+    expect(yaml.indexOf('notes:')).toBeGreaterThan(yaml.indexOf('nodes:'));
+    const { model: parsed, diagnostics } = parseWorkspace(files);
+    expect(diagnostics.filter((d) => d.severity === 'error')).toEqual([]);
+    expect(deepEqual(parsed, model)).toBe(true);
+  });
+
+  it('un texto de varios renglones va y vuelve igual', () => {
+    const text = '**Pendiente** de definir\n- VLAN\n- Gateway';
+    const { model } = applyOp(sampleModel(), { type: 'view.note', view: 'landscape', id: 'nota-1', note: { x: 0, y: 600, text } });
+    const parsed = parseWorkspace(serializeWorkspace(model)).model;
+    expect(parsed.views.landscape!.notes).toEqual({ 'nota-1': { x: 0, y: 600, text } });
+  });
+
+  it('rechaza una nota sin texto o con un tono que no existe', () => {
+    const files = new Map(serializeWorkspace(sampleModel()));
+    files.set('views/landscape.yaml', `${files.get('views/landscape.yaml')}notes:\n  nota-1: { x: 0, y: 0, text: Hola, tone: rosa }\n`);
+    expect(parseWorkspace(files).diagnostics.some((d) => d.severity === 'error')).toBe(true);
+  });
+});

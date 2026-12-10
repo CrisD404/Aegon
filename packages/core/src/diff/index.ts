@@ -2,6 +2,7 @@ import { ancestorsOf, indexOf, type Model } from '../model/index.ts';
 import type { Comment, Element, ElementKind, Flow, Id, NodeLayout, Relation, View } from '../schema/index.ts';
 import { KIND_LABEL } from '../ops/commands.ts';
 import type { Op } from '../ops/index.ts';
+import { withLooseNotes } from '../layout/notes.ts';
 
 /**
  * Diff semántico entre dos modelos. Compara por entidad (no por archivo ni por historial de
@@ -317,7 +318,7 @@ export function revertChangeOp(base: Model, current: Model, change: Change): Op 
       }
       if (change.kind === 'removed') {
         if (baseView.scope && !current.elements[baseView.scope]) return null;
-        return { type: 'view.add', view: { ...baseView, nodes } };
+        return { type: 'view.add', view: withLooseNotes({ ...baseView, nodes }, baseView) };
       }
       const currentView = current.views[id]!;
       const ops: Op[] = [];
@@ -339,6 +340,13 @@ export function revertChangeOp(base: Model, current: Model, change: Change): Op 
         if (!deepEqual(before, currentView.edges?.[relId] ?? null)) {
           ops.push({ type: 'view.edge', view: id, relation: relId, style: before });
         }
+      }
+      // Las notas, después de reubicar: las ancladas necesitan a su elemento en el lienzo, y la de
+      // un elemento que ya no existe vuelve suelta, donde estaba.
+      const baseNotes = withLooseNotes({ ...baseView, nodes }, baseView).notes ?? {};
+      for (const noteId of new Set([...Object.keys(baseNotes), ...Object.keys(currentView.notes ?? {})])) {
+        const before = baseNotes[noteId] ?? null;
+        if (!deepEqual(before, currentView.notes?.[noteId] ?? null)) ops.push({ type: 'view.note', view: id, id: noteId, note: before });
       }
       return { type: 'batch', ops, label: `Restaurar lienzo ${change.name}` };
     }

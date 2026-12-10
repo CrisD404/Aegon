@@ -229,8 +229,26 @@ edges:              # solo las relaciones con estilo distinto del default
   # labelAt: etiqueta movida a mano, a qué altura del trazo va (0 = origen, 1 = destino);
   # backLabelAt: lo mismo para la etiqueta de la vuelta de una relación bidireccional
   payments-api--gateway: { labelAt: 0.25 }
+notes:              # textos a la vista en el diagrama, que también salen en la exportación
+  sin-salida: { element: payments-db, x: 240, y: 0, tone: warn, text: Sin salida a Internet }
 expanded: [ payments-api ]   # abiertos en el lugar: un marco con sus hijos adentro
 ```
+
+**Notas.** Una nota es un recuadro de texto que el lienzo muestra siempre y que sale en el PNG y el
+PDF: para lo que el diagrama tiene que decir y no es un elemento ni una relación ("Sin ruteo entre
+redes", "Pendiente de definir con Redes"). A diferencia de un [comentario](#comentarios), que es una
+conversación de revisión y no se exporta, la nota es parte del diagrama.
+
+| Campo | |
+|---|---|
+| `text` | El texto. Admite `**negrita**`, `código`, listas con `-` y saltos de línea |
+| `x`, `y` | Esquina superior izquierda. Con `element`, relativa a la esquina de ese elemento |
+| `element` | Opcional: el elemento del que habla, que tiene que estar en `nodes`. La nota se mueve con él. Dentro de un marco (un nodo, un grupo, algo abierto) va adentro; junto a otro elemento, una línea punteada los une |
+| `w` | Opcional: ancho en px (220 por defecto). El alto lo da el texto |
+| `tone` | Opcional: `neutral` (gris, por defecto), `accent` (azul), `ok` (verde), `warn` (ámbar), `danger` (rojo) o `violet` |
+
+Si el elemento de una nota sale del lienzo o se borra, la nota queda suelta en el mismo lugar. Las
+exportaciones de texto la llevan como un recuadro aparte (Mermaid) o una nota (C4-PlantUML).
 
 **Varios niveles en un lienzo.** El nivel no limita lo que un lienzo muestra: `level` dice de dónde
 parte (y, en L2 y L3, qué elemento es su marco). `expanded` lista los sistemas o contenedores que
@@ -254,7 +272,8 @@ Un lienzo `level: deployment` muestra dónde corre el software en **un ambiente*
 (`environment`, un ID de `environments` del manifiesto) y, opcionalmente, de un sistema (`scope`).
 Es el diagrama de despliegue de C4:
 
-- **Nodos** (`kind: node`): lo que aloja software. `node.type` es `datacenter`, `cloud` (nube o
+- **Nodos** (`kind: node`): lo que aloja software. Su marco muestra el nombre, el tipo, sus
+  direcciones y, si tiene, la `description` (hasta dos renglones). `node.type` es `datacenter`, `cloud` (nube o
   cuenta), `region`, `zone`, `network` (VPC/VNet), `subnet`, `cluster`, `namespace`, `server`, `vm`,
   `runtime`, `device` u `other`. Se anidan con `parent` y se dibujan como marcos.
 - **Infraestructura** (`kind: infra`): por donde pasa el tráfico. `infra.type` es `firewall`,
@@ -367,6 +386,7 @@ nivel, el ambiente y el sistema.
   - Política de los flujos: un flujo abierto entre dos cosas que están dentro de dos redes (o
     nodos) cuyo tránsito está denegado, para todo o para ese protocolo o puerto
     (`denied-transit`), y un flujo `conditional` que no dice cuándo vale (`conditional-without-when`).
+  - Una nota anclada a un elemento que su lienzo no ubica (`note-anchor-missing`).
   - Elementos que no están en ningún lienzo.
 - `aegon lint` y `analyze` suman:
   - Tráfico sin cifrar (HTTP o puerto 80).

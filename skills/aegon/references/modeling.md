@@ -94,6 +94,7 @@ nodes:                  # obligatorio; vacío es `nodes: {}`
 - **Hijos.** `add container|store|bus … --view <L2>` crea el elemento dentro del sistema del lienzo; `add component … --view <L3>`, dentro del contenedor. En otros casos indicá `--parent`.
 - Un elemento con `parent` correcto que no figura en `nodes` de ningún lienzo no se ve: `validate --info` lo lista como `[not-in-view]`.
 - No hace falta calcular coordenadas: `layout <lienzo>` las reescribe todas.
+- **Notas.** Lo que el diagrama tiene que decir y no es un elemento ni una relación (una restricción, una decisión, algo que falta definir) va en una nota: `note <lienzo> "Sin ruteo entre redes" --on sonda-monitoreo --tone danger`. Se ve siempre y sale en la exportación; en el YAML es `notes: { <id>: { element, x, y, w, tone, text } }`, con `x`/`y` relativos al elemento si tiene `element`. Pocas y cortas: una nota no reemplaza a un campo (un flujo bloqueado es `policy: denied`, no una nota) ni a la `description` del elemento, que un nodo de despliegue ya muestra en su marco. `layout` no las mueve: las ancladas siguen a su elemento.
 - **Varios niveles en un lienzo.** El nivel no limita lo que un lienzo muestra. Con `expanded: [ <id> ]` un sistema (o un contenedor) se ve abierto en el lugar: un marco con sus hijos adentro, que también van en `nodes`. La persona lo hace en la app con doble click; armalo en YAML solo si te piden un único lienzo con todo, y corré `layout` después.
 
 ## Despliegue

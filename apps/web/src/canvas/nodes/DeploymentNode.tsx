@@ -47,6 +47,7 @@ function DeploymentNodeImpl({ data, selected }: NodeProps<DeploymentFlowNode>) {
           </div>
           <div className="c4-deploy__caption">{caption}</div>
           {ids ? <div className="c4-deploy__ids">{ids}</div> : null}
+          {el.description?.trim() ? <div className="c4-deploy__desc">{el.description.trim()}</div> : null}
         </div>
       </div>
       {HANDLES.map((h) => (
