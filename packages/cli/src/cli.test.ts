@@ -693,3 +693,19 @@ describe('trazabilidad por CLI', () => {
     expect((await cli(dir, 'threat', 'cajeros', 'T-13')).err).toContain('Falta el título');
   });
 });
+
+describe('catálogo de despliegue por CLI', () => {
+  it('add acepta el bastión y el PAM, y connect, LDAPS', async () => {
+    const dir = tempWorkspace(demoModel());
+    expect((await cli(dir, 'add', 'infra', 'PAM corporativo', '--infra-type', 'pam', '--parent', 'vlan-gestion')).code).toBe(0);
+    expect((await cli(dir, 'add', 'infra', 'Salto SSH', '--infra-type', 'bastion', '--parent', 'vlan-gestion')).code).toBe(0);
+    const model = await modelOnDisk(dir);
+    expect(model.elements['pam-corporativo']).toMatchObject({ infra: { type: 'pam' } });
+    expect(model.elements['salto-ssh']).toMatchObject({ infra: { type: 'bastion' } });
+    expect((await cli(dir, 'connect', 'salto-ssh', 'pam-corporativo', '-l', 'Valida la sesión', '-p', 'ldaps:636')).code).toBe(0);
+    expect((await modelOnDisk(dir)).relations['salto-ssh--pam-corporativo']).toMatchObject({ protocols: [{ id: 'ldaps', ports: [636] }] });
+    const bad = await cli(dir, 'add', 'infra', 'Otro', '--infra-type', 'jumpbox');
+    expect(bad.code).not.toBe(0);
+    expect(bad.err).toContain('bastion');
+  });
+});

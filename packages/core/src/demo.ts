@@ -186,6 +186,8 @@ function deployment(): Op[] {
     el({ id: 'dc-central', kind: 'node', name: 'Datacenter central', node: { type: 'datacenter', provider: 'onprem', region: 'Buenos Aires' } }),
     el({ id: 'cdn-prod', kind: 'infra', name: 'CDN', parent: 'aws-prod', infra: { type: 'cdn' }, technology: ['cloudfront'], addresses: ['banca.example.com'], environments: prod }),
     el({ id: 'alb-prod', kind: 'infra', name: 'Balanceador público', parent: 'subnet-publica-prod', infra: { type: 'load-balancer' }, technology: ['aws-alb'], addresses: ['api.banca.example.com:443'], environments: prod }),
+    el({ id: 'plataforma', kind: 'actor', name: 'Equipo de plataforma', role: 'SRE' }),
+    el({ id: 'bastion-prod', kind: 'infra', name: 'Bastión de acceso', parent: 'subnet-publica-prod', infra: { type: 'bastion' }, addresses: ['10.20.0.20'], environments: prod }),
     named(instance('app-movil', 'celular'), 'App móvil'),
     named(instance('web-app', 'aws-prod'), 'Web App'),
     named(instance('api-gateway', 'eks-prod', 3), 'API Gateway'),
@@ -201,6 +203,9 @@ function deployment(): Op[] {
     rel({ id: 'cdn-prod--web-app-prod', from: 'cdn-prod', to: 'web-app-prod', label: 'Sirve la SPA', protocols: ['https'] }),
     rel({ id: 'cdn-prod--alb-prod', from: 'cdn-prod', to: 'alb-prod', label: 'Origen de la API', protocols: ['https'], ports: [443] }),
     rel({ id: 'alb-prod--api-gateway-prod', from: 'alb-prod', to: 'api-gateway-prod', label: 'Balancea', protocols: ['https'], ports: [8443] }),
+    // La administración entra por el bastión, nunca directo a los nodos.
+    rel({ id: 'plataforma--bastion-prod', from: 'plataforma', to: 'bastion-prod', label: 'Abre una sesión', protocols: [{ id: 'ssh', ports: [22] }] }),
+    rel({ id: 'bastion-prod--eks-prod', from: 'bastion-prod', to: 'eks-prod', label: 'Administra', protocols: [{ id: 'ssh', ports: [22] }] }),
 
     {
       type: 'view.add',
@@ -213,6 +218,7 @@ function deployment(): Op[] {
         description: 'Dónde corre cada parte de Home Banking en producción.',
         nodes: {
           cliente: { x: -560, y: 120 },
+          plataforma: { x: 140, y: -190 },
           celular: { x: -600, y: 300, w: 300, h: 180 },
           'app-movil-prod': { x: -560, y: 380 },
           'aws-prod': { x: -200, y: 0, w: 1560, h: 740 },
@@ -220,6 +226,7 @@ function deployment(): Op[] {
           'web-app-prod': { x: -160, y: 440 },
           'vpc-prod': { x: 120, y: 80, w: 1200, h: 620 },
           'subnet-publica-prod': { x: 160, y: 170, w: 300, h: 490 },
+          'bastion-prod': { x: 200, y: 262 },
           'alb-prod': { x: 200, y: 370 },
           'subnet-privada-prod': { x: 500, y: 170, w: 780, h: 490 },
           'eks-prod': { x: 540, y: 250, w: 300, h: 370 },

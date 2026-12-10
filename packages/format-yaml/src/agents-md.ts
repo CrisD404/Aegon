@@ -44,7 +44,7 @@ attachments/                 # adjuntos que Aegon conserva tal cual
 | \`bus\` | 1–3 | system | \`bus: { broker, type, topics }\` (kafka, rabbitmq, sqs…; \`broker: other\` + \`customBroker\`), \`risk\` |
 | \`group\` | 1–3 | group | \`group: { provider: aws\\|gcp\\|azure\\|onprem\\|network\\|platform\\|other, region, account, cidr }\` |
 | \`node\` | despliegue | node | \`node: { type, provider, region, account, size, instances, vlan, gateway }\`, \`technology\`, \`addresses\`, \`interfaces\`, \`resource\` |
-| \`infra\` | despliegue | node | \`infra: { type }\` (firewall, load-balancer, dns, gateway, ingress, egress, nat, vpn, link, security-group, waf, cdn, proxy, router, other), \`technology\`, \`addresses\`, \`interfaces\`, \`resource\` |
+| \`infra\` | despliegue | node | \`infra: { type }\` (firewall, load-balancer, dns, gateway, api-gateway, ingress, egress, nat, vpn, link, security-group, waf, cdn, proxy, router, bastion, pam, other), \`technology\`, \`addresses\`, \`interfaces\`, \`resource\` |
 | \`instance\` | despliegue | node | \`instance: { of, replicas }\` (\`of\`: el container, store, bus o system que despliega), \`addresses\`, \`resource\` |
 
 Campos comunes: \`name\`, \`description\` (corta), \`docs\` (Markdown), \`groups\` (IDs de grupos),

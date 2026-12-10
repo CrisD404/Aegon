@@ -714,3 +714,17 @@ describe('trazabilidad por MCP', () => {
     expect(ignored.warnings.join(' ')).toContain('"zone" solo aplica');
   });
 });
+
+describe('catálogo de despliegue por MCP', () => {
+  it('search_catalog distingue el gateway de red del de APIs y lista el bastión y el PAM', async () => {
+    const types = (await mcp.call('search_catalog', { catalog: 'infraTypes' })).json;
+    expect(types).toContainEqual({ id: 'gateway', name: 'Gateway' });
+    expect(types).toContainEqual({ id: 'api-gateway', name: 'API gateway' });
+    expect(types).toContainEqual({ id: 'bastion', name: 'Bastión / jump host' });
+    expect(types).toContainEqual({ id: 'pam', name: 'PAM' });
+    const protocols = (await mcp.call('search_catalog', { catalog: 'protocols', query: 'ldaps' })).json;
+    expect(protocols[0]).toMatchObject({ id: 'ldaps', name: 'LDAPS', group: 'identity' });
+    const made = (await mcp.call('add_element', { kind: 'infra', name: 'Bastión', infraType: 'bastion' })).json;
+    expect(made.element).toMatchObject({ infra: { type: 'bastion' } });
+  });
+});

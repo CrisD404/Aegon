@@ -267,3 +267,82 @@ export function longestSegment(chain: readonly Pt[]): number {
   }
   return best;
 }
+
+// --- Desvío automático junto al título de un marco -----------------------------------------------
+
+/** Marco a la vista con su título (arriba a la izquierda), que una flecha no tiene que pisar. */
+export interface TitledFrame {
+  frame: Rect;
+  title: Rect;
+}
+
+/** Aire entre la flecha y el título que esquiva. */
+const TITLE_PAD = 14;
+
+const contains = (r: Rect, p: Pt) => p.x > r.x && p.x < r.x + r.w && p.y > r.y && p.y < r.y + r.h;
+
+/** Si el segmento pasa por adentro del rectángulo (tocar el borde no cuenta). */
+export function segmentCrosses(a: Pt, b: Pt, r: Rect): boolean {
+  let t0 = 0;
+  let t1 = 1;
+  // Liang–Barsky: recorta el segmento contra cada lado.
+  const clip = (p: number, q: number): boolean => {
+    if (p === 0) return q > 0;
+    const t = q / p;
+    if (p < 0) {
+      if (t > t1) return false;
+      if (t > t0) t0 = t;
+    } else {
+      if (t < t0) return false;
+      if (t < t1) t1 = t;
+    }
+    return true;
+  };
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  return clip(-dx, a.x - r.x) && clip(dx, r.x + r.w - a.x) && clip(-dy, a.y - r.y) && clip(dy, r.y + r.h - a.y) && t1 - t0 > 1e-6;
+}
+
+/**
+ * Puntos por los que pasa sola una flecha para no pisar el título de un marco al que entra (o del
+ * que sale) por arriba: en vez de cruzar el título, entra al costado. Vacío si la flecha no pisa
+ * ningún título, si no viene de arriba o si al costado del título no hay lugar. Solo cuentan los
+ * marcos que contienen una sola de las dos puntas; no se guarda nada: se calcula al dibujar.
+ */
+export function titleDetour(source: Rect, target: Rect, frames: readonly TitledFrame[]): Pt[] {
+  const chainOf = (via: readonly Pt[]): Pt[] => {
+    const e = edgeEnds(source, target, { points: via });
+    return [{ x: e.sourceX, y: e.sourceY }, ...via, { x: e.targetX, y: e.targetY }];
+  };
+  const hit = (chain: readonly Pt[], r: Rect) => chain.findIndex((a, i) => i + 1 < chain.length && segmentCrosses(a, chain[i + 1]!, r));
+  const cs = center(source);
+  const ct = center(target);
+  // De afuera hacia adentro: el marco más grande primero.
+  const entered = frames.filter((f) => contains(f.frame, cs) !== contains(f.frame, ct)).sort((a, b) => b.frame.w * b.frame.h - a.frame.w * a.frame.h);
+  let via: Pt[] = [];
+  for (const { frame, title } of entered) {
+    const chain = chainOf(via);
+    const i = hit(chain, title);
+    if (i < 0) continue;
+    const a = chain[i]!;
+    const b = chain[i + 1]!;
+    const down = a.y <= b.y;
+    const x = title.x + title.w + TITLE_PAD;
+    // Solo si el tramo viene de arriba del marco y al costado del título queda lugar para entrar.
+    if ((down ? a : b).y >= frame.y || x > frame.x + frame.w - TITLE_PAD) continue;
+    const beside = { x, y: frame.y };
+    // La punta de adentro: si queda entera a la izquierda del desvío (debajo de un título más ancho
+    // que ella), la flecha baja hasta su altura y le entra de costado en vez de volver hacia arriba.
+    const inner = down ? target : source;
+    const sideways = inner.x + inner.w + 8 <= x;
+    const under = title.y + title.h + TITLE_PAD;
+    const below = { x, y: sideways ? Math.max(under, inner.y + inner.h / 2) : under };
+    const through = (points: Pt[]) => [...via.slice(0, i), ...(down ? points : [...points].reverse()), ...via.slice(i)];
+    // El punto de abajo no sirve si cae sobre la punta que está adentro: la flecha haría un gancho.
+    const hooks = !sideways && below.x > inner.x - 8 && below.x < inner.x + inner.w + 8 && below.y > inner.y - 8 && below.y < inner.y + inner.h + 8;
+    const options = hooks ? [[beside]] : [[beside], [beside, below], [below]];
+    // Lo más simple que deje el título libre: un punto al costado; si no alcanza, también uno debajo.
+    via = options.map(through).find((v) => hit(chainOf(v), title) < 0) ?? through(options[0]!);
+  }
+  return via;
+}

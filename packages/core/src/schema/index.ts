@@ -366,11 +366,17 @@ export const DeploymentNode = z.object({
 });
 export type DeploymentNode = z.infer<typeof DeploymentNode>;
 
+/**
+ * `gateway` es el de red (puerta de enlace, internet o transit gateway); el de APIs es
+ * `api-gateway`. `bastion` es el salto de administración (jump host) y `pam`, la gestión de
+ * accesos privilegiados.
+ */
 export const INFRA_TYPES = [
   'firewall',
   'load-balancer',
   'dns',
   'gateway',
+  'api-gateway',
   'ingress',
   'egress',
   'nat',
@@ -381,6 +387,8 @@ export const INFRA_TYPES = [
   'cdn',
   'proxy',
   'router',
+  'bastion',
+  'pam',
   'other',
 ] as const;
 export const InfraType = z.enum(INFRA_TYPES);

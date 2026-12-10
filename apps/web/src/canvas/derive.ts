@@ -31,7 +31,7 @@ import {
   type Status,
   type View,
 } from '@aegon/core';
-import { edgeEnds, floatingEnds, pointOnEdge, routedPointAlong, type Rect } from './edges/geometry.ts';
+import { edgeEnds, floatingEnds, pointOnEdge, routedPointAlong, titleDetour, type Rect } from './edges/geometry.ts';
 import { edgePort, hasPorts, layoutPorts } from './interfaces.ts';
 import { frameTitleRect } from './frames.ts';
 
@@ -116,6 +116,11 @@ export interface RelationEdgeData extends Record<string, unknown> {
    * punta a la que apunta). Sin valor, lo decide la flecha: separadas si entran, o apiladas.
    */
   labelTs?: readonly [number, number];
+  /**
+   * Marcos a la vista a los que la flecha entra o de los que sale, con el lugar de su título
+   * (relativo al marco): si entra por arriba, lo esquiva sola. No se guarda en el archivo.
+   */
+  titles?: readonly { id: Id; x: number; y: number; w: number; h: number }[];
   /** Relación bajo la que el lienzo guarda el estilo de esta línea; sin valor (implícitas), no se acomoda. */
   routeKey?: Id;
   /** Recorrido acomodado a mano: puntos por donde pasa, en coordenadas del lienzo. */
@@ -639,6 +644,24 @@ function placeEdgeLabels(model: Model, view: View, edges: RelationFlowEdge[]): v
     (edge.data?.fromPort ? ports.get(edge.data.fromPort) : undefined) ?? rects.get(edge.source),
     (edge.data?.toPort ? ports.get(edge.data.toPort) : undefined) ?? rects.get(edge.target),
   ];
+  // Marcos a los que cada flecha entra o de los que sale (contienen una sola de sus puntas): si
+  // lo hace por arriba, esquiva su título. Las que se desvían llevan la etiqueta sobre su trazo.
+  const frames = [...rects].filter(([id]) => isFrameInView(model, view, id)).map(([id, frame]) => ({ id, frame, title: frameTitleRect(model.elements[id]!, frame) }));
+  const holds = (frame: Rect, r: Rect) => {
+    const cx = r.x + r.w / 2;
+    const cy = r.y + r.h / 2;
+    return cx > frame.x && cx < frame.x + frame.w && cy > frame.y && cy < frame.y + frame.h;
+  };
+  const detoured = new Set<string>();
+  for (const edge of edges) {
+    const data = edge.data;
+    const [s, t] = endRects(edge);
+    if (!data || !s || !t) continue;
+    const crossed = frames.filter((f) => f.id !== edge.source && f.id !== edge.target && holds(f.frame, s) !== holds(f.frame, t));
+    if (!crossed.length) continue;
+    data.titles = crossed.map(({ id, frame, title }) => ({ id, x: title.x - frame.x, y: title.y - frame.y, w: title.w, h: title.h }));
+    if (!data.points?.length && !data.fromAt && !data.toAt && titleDetour(s, t, crossed).length) detoured.add(edge.id);
+  }
   const covered = (r: Rect) => {
     const seen = new Set<Rect>();
     let area = 0;
@@ -685,6 +708,7 @@ function placeEdgeLabels(model: Model, view: View, edges: RelationFlowEdge[]): v
       // Las acomodadas a mano llevan la etiqueta sobre su propio trazo: no se reubican.
       if (!s || !t || !size || edge.data!.shape === 'step' || edge.data!.points?.length || edge.data!.fromAt || edge.data!.toAt) return null;
       if (edge.data!.labelAt !== undefined || edge.data!.backLabelAt !== undefined) return null;
+      if (detoured.has(edge.id)) return null;
       const ends = floatingEnds(s, t);
       return {
         edge,

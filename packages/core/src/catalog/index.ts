@@ -284,6 +284,7 @@ export const PROTOCOLS: readonly Protocol[] = [
   { id: 'oidc', name: 'OpenID Connect', icon: 'openid', group: 'identity', keywords: ['sso'] },
   { id: 'saml', name: 'SAML 2.0', icon: 'glyph:plug', group: 'identity', keywords: ['sso'] },
   { id: 'ldap', port: 389, name: 'LDAP', icon: 'glyph:server', group: 'identity', keywords: ['active directory'] },
+  { id: 'ldaps', port: 636, name: 'LDAPS', icon: 'glyph:server', group: 'identity', keywords: ['active directory', 'ldap sobre tls', 'ldap seguro'] },
   { id: 'kerberos', port: 88, name: 'Kerberos', icon: 'glyph:server', group: 'identity' },
   // Correo
   { id: 'smtp', port: 25, name: 'SMTP', icon: 'glyph:mail', group: 'email' },
@@ -395,7 +396,8 @@ export const INFRA_TYPE_LABEL: Readonly<Record<InfraType, string>> = {
   firewall: 'Firewall',
   'load-balancer': 'Balanceador de carga',
   dns: 'DNS',
-  gateway: 'API gateway',
+  gateway: 'Gateway',
+  'api-gateway': 'API gateway',
   ingress: 'Ingress',
   egress: 'Egress',
   nat: 'NAT',
@@ -406,6 +408,8 @@ export const INFRA_TYPE_LABEL: Readonly<Record<InfraType, string>> = {
   cdn: 'CDN',
   proxy: 'Proxy',
   router: 'Router',
+  bastion: 'Bastión / jump host',
+  pam: 'PAM',
   other: 'Infraestructura',
 };
 
@@ -795,7 +799,8 @@ export const INFRA_TYPE_KEYWORDS: Readonly<Record<InfraType, readonly string[]>>
   firewall: ['firewall', 'fw', 'fortigate', 'palo alto'],
   'load-balancer': ['balanceador', 'load balancer', 'lb', 'alb', 'nlb', 'elb', 'f5'],
   dns: ['dns', 'route 53', 'route53'],
-  gateway: ['gateway', 'api gateway', 'apim', 'api manager'],
+  gateway: ['gateway', 'puerta de enlace', 'internet gateway', 'transit gateway', 'igw', 'tgw'],
+  'api-gateway': ['api gateway', 'apim', 'api manager', 'apigw'],
   ingress: ['ingress', 'entrada'],
   egress: ['egress', 'salida'],
   nat: ['nat'],
@@ -806,6 +811,8 @@ export const INFRA_TYPE_KEYWORDS: Readonly<Record<InfraType, readonly string[]>>
   cdn: ['cdn', 'cloudfront', 'akamai'],
   proxy: ['proxy', 'reverse proxy'],
   router: ['router'],
+  bastion: ['bastion', 'jump host', 'jump server', 'jumpbox', 'host de salto', 'salto'],
+  pam: ['pam', 'acceso privilegiado', 'accesos privilegiados', 'privileged access', 'cyberark', 'beyondtrust'],
   other: [],
 };
 

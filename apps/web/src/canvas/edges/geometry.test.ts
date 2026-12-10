@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Position } from '@xyflow/react';
-import { anchorPoint, edgeEnds, floatingEnds, longestSegment, nearestAnchor, routedPath, routedPointAt, segmentDistance, type Pt, type Rect } from './geometry.ts';
+import { anchorPoint, edgeEnds, floatingEnds, longestSegment, nearestAnchor, routedPath, routedPointAt, segmentCrosses, segmentDistance, titleDetour, type Pt, type Rect } from './geometry.ts';
 
 const a: Rect = { x: 0, y: 0, w: 100, h: 40 };
 const b: Rect = { x: 400, y: 0, w: 100, h: 40 };
@@ -107,5 +107,75 @@ describe('puntas fijas en un lado del componente', () => {
     expect(nearestAnchor(tall, { x: 130, y: 150 }, { x: 400, y: 60 }, 7)).toEqual({ side: 'right', at: 0.75 });
     // Lo que queda fuera del lado no engancha: no hay tramo derecho posible.
     expect(nearestAnchor(tall, { x: 130, y: 186 }, { x: 400, y: 192 }, 7)).toEqual({ side: 'right', at: 0.93 });
+  });
+});
+
+describe('desvío junto al título de un marco', () => {
+  // Un marco con su título arriba a la izquierda (hasta x = 220) y cosas adentro y afuera.
+  const frame: Rect = { x: 0, y: 200, w: 500, h: 300 };
+  const title: Rect = { x: 0, y: 200, w: 220, h: 60 };
+  const titled = [{ frame, title }];
+  const above: Rect = { x: 20, y: 0, w: 100, h: 40 };
+  const under: Rect = { x: 40, y: 320, w: 160, h: 60 };
+  const beside = { x: 234, y: 200 };
+  // El nodo de adentro queda entero a la izquierda del desvío: la flecha baja hasta su altura.
+  const below = { x: 234, y: 350 };
+
+  it('un segmento cruza un rectángulo si pasa por adentro; tocar el borde no cuenta', () => {
+    const r: Rect = { x: 2, y: 2, w: 4, h: 4 };
+    expect(segmentCrosses({ x: 0, y: 0 }, { x: 10, y: 10 }, r)).toBe(true);
+    expect(segmentCrosses({ x: 3, y: 3 }, { x: 5, y: 5 }, r)).toBe(true);
+    expect(segmentCrosses({ x: 0, y: 2 }, { x: 10, y: 2 }, r)).toBe(false);
+    expect(segmentCrosses({ x: 4, y: -5 }, { x: 4, y: 2 }, r)).toBe(false);
+    expect(segmentCrosses({ x: 0, y: 0 }, { x: 10, y: 0 }, r)).toBe(false);
+    expect(segmentCrosses({ x: 7, y: 0 }, { x: 7, y: 10 }, r)).toBe(false);
+  });
+
+  it('una flecha que baja a algo que está debajo del título entra al costado y le llega de costado', () => {
+    expect(titleDetour(above, under, titled)).toEqual([beside, below]);
+    // De adentro hacia arriba, el mismo camino al revés.
+    expect(titleDetour(under, above, titled)).toEqual([below, beside]);
+    // Con el desvío, ningún tramo pisa el título.
+    const via = titleDetour(above, under, titled);
+    const ends = edgeEnds(above, under, { points: via });
+    const chain = [{ x: ends.sourceX, y: ends.sourceY }, ...via, { x: ends.targetX, y: ends.targetY }];
+    for (let i = 0; i + 1 < chain.length; i++) expect(segmentCrosses(chain[i]!, chain[i + 1]!, title)).toBe(false);
+    // Le entra por el costado derecho, a su altura.
+    expect(ends.targetY).toBe(350);
+    expect(ends.targetX).toBeGreaterThan(under.x + under.w);
+    // Si el nodo sigue más allá del desvío, alcanza con pasar por debajo del título.
+    const wide: Rect = { x: 40, y: 320, w: 300, h: 60 };
+    expect(titleDetour(above, wide, titled)).toEqual([beside, { x: 234, y: 274 }]);
+  });
+
+  it('si va a algo que está a la derecha del título, alcanza con un punto al costado', () => {
+    const far: Rect = { x: -300, y: 100, w: 100, h: 40 };
+    const right: Rect = { x: 360, y: 300, w: 100, h: 60 };
+    expect(titleDetour(far, right, titled)).toEqual([beside]);
+  });
+
+  it('no desvía lo que no pisa el título, lo que no viene de arriba ni lo que no entra al marco', () => {
+    const right: Rect = { x: 360, y: 300, w: 100, h: 60 };
+    expect(titleDetour(above, right, titled)).toEqual([]);
+    // Entra de costado, a la altura del título: no es una flecha que venga de arriba.
+    expect(titleDetour({ x: -300, y: 210, w: 100, h: 40 }, right, titled)).toEqual([]);
+    // Las dos puntas afuera (pasa de largo) o las dos adentro.
+    expect(titleDetour(above, { x: 20, y: 600, w: 100, h: 40 }, titled)).toEqual([]);
+    expect(titleDetour(under, right, titled)).toEqual([]);
+    expect(titleDetour(above, under, [])).toEqual([]);
+  });
+
+  it('sin lugar al costado del título, la flecha queda como estaba', () => {
+    expect(titleDetour(above, under, [{ frame: { ...frame, w: 240 }, title }])).toEqual([]);
+  });
+
+  it('con marcos anidados esquiva el título de cada uno, de afuera hacia adentro', () => {
+    const outer = { frame: { x: -100, y: 100, w: 800, h: 500 }, title: { x: -100, y: 100, w: 260, h: 60 } };
+    expect(titleDetour(above, under, [...titled, outer])).toEqual([{ x: 174, y: 100 }, beside, below]);
+  });
+
+  it('pegado al título, no baja hasta meterse en el destino', () => {
+    const close: Rect = { x: 40, y: 268, w: 240, h: 60 };
+    expect(titleDetour(above, close, titled)).toEqual([beside]);
   });
 });

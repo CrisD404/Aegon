@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { edgeLabelParts, edgeLabelSize, edgeLabelSizes } from '../layout/elk.ts';
 import { invertRelationPatch } from '../ops/commands.ts';
 import type { Relation } from '../schema/index.ts';
+import { InfraNode } from '../schema/index.ts';
 import { Relation as RelationSchema } from '../schema/index.ts';
 import {
   carriesTraffic,
@@ -257,5 +258,33 @@ describe('política de un flujo', () => {
     const conditioned = edgeLabelSize(edge(rel({ label: 'Administra', policy: 'conditional', when: 'Solo con un cambio aprobado' })))!;
     expect(conditioned.height).toBeGreaterThan(bare.height);
     expect(conditioned.width).toBeGreaterThan(bare.width);
+  });
+});
+
+describe('catálogo de despliegue: gateways, bastión y PAM', () => {
+  it('distingue el gateway de red del de APIs y suma bastión y PAM', async () => {
+    const { INFRA_TYPE_LABEL, suggestDeploymentTypes } = await import('./index.ts');
+    expect(INFRA_TYPE_LABEL.gateway).toBe('Gateway');
+    expect(INFRA_TYPE_LABEL['api-gateway']).toBe('API gateway');
+    expect(INFRA_TYPE_LABEL.bastion).toBe('Bastión / jump host');
+    expect(INFRA_TYPE_LABEL.pam).toBe('PAM');
+    expect(suggestDeploymentTypes('api gateway').infra).toEqual(['api-gateway']);
+    expect(suggestDeploymentTypes('gateway').infra).toEqual(['gateway', 'api-gateway']);
+    expect(suggestDeploymentTypes('bastión').infra).toEqual(['bastion']);
+    expect(suggestDeploymentTypes('jump host').infra).toEqual(['bastion']);
+    expect(suggestDeploymentTypes('pam').infra).toEqual(['pam']);
+  });
+
+  it('los archivos que ya dicen gateway siguen valiendo', () => {
+    for (const type of ['gateway', 'api-gateway', 'bastion', 'pam']) {
+      expect(InfraNode.safeParse({ id: 'x', kind: 'infra', name: 'X', infra: { type } }).success).toBe(true);
+    }
+    expect(InfraNode.safeParse({ id: 'x', kind: 'infra', name: 'X', infra: { type: 'jumpbox' } }).success).toBe(false);
+  });
+
+  it('LDAPS es un protocolo de identidad, con su puerto', () => {
+    expect(findProtocol('ldaps')).toMatchObject({ name: 'LDAPS', port: 636, group: 'identity' });
+    expect(findProtocol('ldap')).toMatchObject({ port: 389 });
+    expect(relationTechLines({ protocols: [{ id: 'ldaps', ports: [636] }] })).toEqual(['LDAPS :636']);
   });
 });

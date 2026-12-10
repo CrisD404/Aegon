@@ -2437,6 +2437,7 @@
                 "load-balancer",
                 "dns",
                 "gateway",
+                "api-gateway",
                 "ingress",
                 "egress",
                 "nat",
@@ -2447,6 +2448,8 @@
                 "cdn",
                 "proxy",
                 "router",
+                "bastion",
+                "pam",
                 "other"
               ]
             }

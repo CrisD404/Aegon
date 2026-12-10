@@ -600,7 +600,7 @@ export function registerTools(server: McpServer, session: Session): void {
         pending: pending.optional(),
         threats: threats.optional(),
         controls: controls.optional(),
-        infraType: z.enum(INFRA_TYPES).optional().describe('Solo infra: firewall, load-balancer, dns, gateway, ingress, egress, nat, vpn, link (enlace dedicado), security-group, waf, cdn, proxy, router'),
+        infraType: z.enum(INFRA_TYPES).optional().describe('Solo infra: firewall, load-balancer, dns, gateway (el de red), api-gateway, ingress, egress, nat, vpn, link (enlace dedicado), security-group, waf, cdn, proxy, router, bastion (jump host), pam'),
         of: z.string().optional().describe('Solo instance: el container, store, bus o system que despliega (ID o nombre)'),
         replicas: z.number().int().positive().optional().describe('Solo instance: réplicas'),
         addresses: z.array(z.string()).optional().describe('node/infra/instance: IPs, CIDRs, hostnames o URLs'),

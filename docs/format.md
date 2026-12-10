@@ -159,7 +159,7 @@ protocols: [ jdbc ]
   `graphql`, `websocket`, `sse`, `soap`, `webhook`), mensajería (`kafka`, `amqp`, `jms`, `mqtt`,
   `nats`, `pulsar`, `stomp`), acceso a datos (`jdbc`, `sql`, `odbc`, `mongodb-wire`, `resp`, `cql`,
   `bolt`, `s3-api`, `search-api`, `dynamodb-api`), archivos (`sftp`, `ftps`, `smb`, `nfs`),
-  identidad (`oauth2`, `oidc`, `saml`, `ldap`, `kerberos`), correo (`smtp`, `imap`) y red (`tcp`,
+  identidad (`oauth2`, `oidc`, `saml`, `ldap`, `ldaps`, `kerberos`), correo (`smtp`, `imap`) y red (`tcp`,
   `udp`, `ssh`, `dns`, `vpn`). La app sugiere primero los que encajan con el destino (JDBC hacia
   PostgreSQL, Kafka hacia un bus Kafka, HTTPS/REST hacia una API).
 - **Cada protocolo con sus puertos.** Una entrada de `protocols` es el ID (`https`) o, para decir
@@ -291,6 +291,11 @@ notes:              # textos a la vista en el diagrama, que también salen en la
 expanded: [ payments-api ]   # abiertos en el lugar: un marco con sus hijos adentro
 ```
 
+**Flechas y títulos de los marcos.** Una flecha que entra por arriba a un marco (un nodo, un grupo)
+no pasa por encima de su título: el lienzo la dobla sola para que entre al costado. No se guarda
+nada en el archivo, y vale mientras la flecha no tenga recorrido a mano ni puntas fijas (`points`,
+`from`, `to`): la que se acomodó a mano queda como se la dejó.
+
 **Notas.** Una nota es un recuadro de texto que el lienzo muestra siempre y que sale en el PNG y el
 PDF: para lo que el diagrama tiene que decir y no es un elemento ni una relación ("Sin ruteo entre
 redes", "Pendiente de definir con Redes"). A diferencia de un [comentario](#comentarios), que es una
@@ -338,8 +343,10 @@ Es el diagrama de despliegue de C4:
   cuenta), `region`, `zone`, `network` (VPC/VNet), `subnet`, `cluster`, `namespace`, `server`, `vm`,
   `runtime`, `device` u `other`. Se anidan con `parent` y se dibujan como marcos.
 - **Infraestructura** (`kind: infra`): por donde pasa el tráfico. `infra.type` es `firewall`,
-  `load-balancer`, `dns`, `gateway`, `ingress`, `egress`, `nat`, `vpn`, `link` (enlace dedicado),
-  `security-group`, `waf`, `cdn`, `proxy`, `router` u `other`.
+  `load-balancer`, `dns`, `gateway` (el de red: puerta de enlace, internet o transit gateway),
+  `api-gateway`, `ingress`, `egress`, `nat`, `vpn`, `link` (enlace dedicado), `security-group`,
+  `waf`, `cdn`, `proxy`, `router`, `bastion` (bastión o jump host), `pam` (gestión de accesos
+  privilegiados) u `other`.
 - **Instancias** (`kind: instance`): un container, store, bus o system desplegado en un nodo
   (`instance.of`), con `replicas`. En el lienzo toman el color y el ícono de lo que despliegan.
 - `addresses` (IPs, CIDRs, hosts, URLs) y `resource` (`vpc-…`, `i-…`, un ARN) se muestran en los

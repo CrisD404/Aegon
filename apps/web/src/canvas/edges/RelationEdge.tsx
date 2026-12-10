@@ -30,6 +30,7 @@ import {
   routedPointAlong,
   routedPointAt,
   segmentDistance,
+  titleDetour,
   type EdgeEnds,
   type Pt,
   type Rect,
@@ -242,17 +243,30 @@ function RelationEdgeImpl({ id, source, target, data, selected }: EdgeProps<Rela
   const fromAt = draftEnd?.which === 'from' ? draftEnd.anchor : data.fromAt;
   const toAt = draftEnd?.which === 'to' ? draftEnd.anchor : data.toAt;
   const routed = points.length > 0;
+  // Sin recorrido a mano ni puntas fijas, la flecha esquiva sola el título del marco al que entra
+  // por arriba. Se calcula con los marcos donde están ahora: no se guarda nada.
+  const titled =
+    routed || fromAt || toAt || draftEnd || !data.titles?.length
+      ? []
+      : data.titles.flatMap((f) => {
+          const node = rf.getInternalNode(f.id);
+          if (!node) return [];
+          const frame = rectOf(node);
+          return [{ frame, title: { x: frame.x + f.x, y: frame.y + f.y, w: f.w, h: f.h } }];
+        });
+  const detour = titled.length ? titleDetour(sr, tr, titled) : [];
+  const via = routed ? points : detour;
 
-  const params: EdgeEnds = edgeEnds(sr, tr, { from: fromAt, to: toAt, points });
+  const params: EdgeEnds = edgeEnds(sr, tr, { from: fromAt, to: toAt, points: via });
   let path: string;
   let labelX: number;
   let labelY: number;
-  // Puntos del recorrido de punta a punta (con los extremos), solo si está acomodado a mano.
+  // Puntos del recorrido de punta a punta (con los extremos), si está acomodado a mano o esquiva un título.
   let chain: Pt[] | null = null;
   // Tramo que lleva la etiqueta: el más largo, así no queda encima de un punto.
   let labelSegment = -1;
-  if (routed) {
-    chain = [{ x: params.sourceX, y: params.sourceY }, ...points, { x: params.targetX, y: params.targetY }];
+  if (via.length) {
+    chain = [{ x: params.sourceX, y: params.sourceY }, ...via, { x: params.targetX, y: params.targetY }];
     path = routedPath(data.shape, chain);
     labelSegment = longestSegment(chain);
     const mid = routedPointAt(data.shape, chain, labelSegment, 0.5);
@@ -509,7 +523,8 @@ function RelationEdgeImpl({ id, source, target, data, selected }: EdgeProps<Rela
           const b = chain[i + 1];
           if (!b || Math.hypot(b.x - a.x, b.y - a.y) < MIN_SEGMENT) return [];
           // En el tramo de la etiqueta, a un cuarto: el medio es de ella.
-          return [{ at: routedPointAt(data.shape, chain, i, hasLabel && i === labelSegment ? 0.22 : 0.5), index: i }];
+          // Los puntos del desvío automático no son del recorrido a mano: el primero que se agrega es el 0.
+          return [{ at: routedPointAt(data.shape, chain, i, hasLabel && i === labelSegment ? 0.22 : 0.5), index: routed ? i : 0 }];
         })
       : // Con una etiqueta por sentido, las etiquetas ocupan esos lugares y queda libre el medio.
         (split ? [0.5] : [0.3, 0.7]).map((u) => ({ at: pointOnEdge(data.shape, params, u) ?? lerp(u), index: 0 }));

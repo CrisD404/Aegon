@@ -113,6 +113,9 @@ Un lienzo, varios niveles (ver [`docs/format.md`](docs/format.md#lienzos)):
   relaciones registran las amenazas que les caen y los controles que aplican (`threats`,
   `controls`), y una red, su zona de confianza (`zone`). El lienzo muestra un escudo, rojo si una
   amenaza alta o crítica no tiene control, y `aegon lint` las lista todas.
+- **Catálogo de despliegue y trazado:** la infraestructura distingue el gateway de red del de APIs
+  (`gateway`, `api-gateway`) y suma `bastion` (bastión o jump host) y `pam`; los protocolos, `ldaps`.
+  Una flecha que entra por arriba a un marco se dobla sola para no pisar su título.
 - **Notas en el lienzo:** un recuadro de texto siempre a la vista, que sale en el PNG y el PDF, para
   lo que el diagrama tiene que decir y no es un elemento ni una relación. Se crea con click derecho
   (o `aegon note`), se ancla al elemento del que habla y se mueve con él. Los marcos de despliegue

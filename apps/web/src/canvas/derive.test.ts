@@ -11,7 +11,7 @@ import {
   visualParentOf,
   type RelationFlowEdge,
 } from './derive.ts';
-import { floatingEnds, pointOnEdge, type Rect } from './edges/geometry.ts';
+import { edgeEnds, floatingEnds, pointOnEdge, segmentCrosses, titleDetour, type Rect } from './edges/geometry.ts';
 
 const none = new Set<string>();
 
@@ -271,5 +271,40 @@ describe('política de los flujos en el lienzo', () => {
     const drawn = deriveEdges(next, view, none, none, none).find((e) => e.id === off.id)!;
     expect(drawn.data).toMatchObject({ policy: 'disabled', flow: null });
     expect(edge('vlan-cajeros--vlan-sucursales').data!.flow).toBeNull();
+  });
+});
+
+describe('flechas que entran a un marco por arriba', () => {
+  const model = demoModel();
+  const view = model.views['home-banking-despliegue-prod']!;
+  const rect = (id: string): Rect => ({ x: view.nodes[id]!.x, y: view.nodes[id]!.y, ...sizeOf(model.elements[id]!, view.nodes[id]!) });
+
+  it('llevan los marcos a los que entran y pasan al costado de sus títulos', () => {
+    const edges = deriveEdges(model, view, new Set(), new Set(), new Set());
+    const session = edges.find((e) => e.source === 'plataforma' && e.target === 'bastion-prod')!;
+    const titles = session.data!.titles!;
+    expect(titles.map((t) => t.id).sort()).toEqual(['aws-prod', 'subnet-publica-prod', 'vpc-prod']);
+    const frames = titles.map((t) => {
+      const frame = rect(t.id);
+      return { frame, title: { x: frame.x + t.x, y: frame.y + t.y, w: t.w, h: t.h } };
+    });
+    // Derecha, pisaría el título de un marco al que entra; con el desvío, ninguno.
+    const crossings = (via: { x: number; y: number }[]) => {
+      const ends = edgeEnds(rect('plataforma'), rect('bastion-prod'), { points: via });
+      const chain = [{ x: ends.sourceX, y: ends.sourceY }, ...via, { x: ends.targetX, y: ends.targetY }];
+      return frames.filter(({ title }) => chain.some((p, i) => i + 1 < chain.length && segmentCrosses(p, chain[i + 1]!, title))).length;
+    };
+    const via = titleDetour(rect('plataforma'), rect('bastion-prod'), frames);
+    expect(crossings([])).toBeGreaterThanOrEqual(1);
+    expect(via.length).toBeGreaterThanOrEqual(1);
+    expect(crossings(via)).toBe(0);
+    // No se guarda nada: el lienzo no tiene estilo para esa flecha.
+    expect(view.edges?.['plataforma--bastion-prod']).toBeUndefined();
+  });
+
+  it('una flecha que no entra ni sale de ningún marco no lleva nada', () => {
+    const edges = deriveEdges(model, view, new Set(), new Set(), new Set());
+    const inside = edges.find((e) => e.source === 'cdn-prod' && e.target === 'web-app-prod')!;
+    expect(inside.data!.titles).toBeUndefined();
   });
 });

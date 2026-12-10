@@ -124,7 +124,7 @@ Despliegue:
   --zone <zona>            Nodo o grupo: zona de confianza ("Restringida", "DMZ"); se ve en el título del marco
   --vlan <n>               Red o subred: ID de la VLAN (1 a 4094). El CIDR va en --addresses
   --gateway <ip>           Red o subred: su puerta de enlace por defecto
-  --infra-type <tipo>      Infraestructura: firewall, load-balancer, dns, gateway, ingress, egress, nat, vpn, link…
+  --infra-type <tipo>      Infraestructura: firewall, load-balancer, dns, gateway, api-gateway, bastion, pam, vpn, link…
   --of <id>                Instancia: el container, store, bus o system que despliega (el nombre es opcional)
   --replicas <n>           Instancia: réplicas
   --addresses <a,b>        IPs, CIDRs, hosts o URLs

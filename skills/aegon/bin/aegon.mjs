@@ -5854,11 +5854,17 @@ const DeploymentNode = object({
 	resource: string().optional(),
 	risk: Risk.optional()
 });
+/**
+* `gateway` es el de red (puerta de enlace, internet o transit gateway); el de APIs es
+* `api-gateway`. `bastion` es el salto de administración (jump host) y `pam`, la gestión de
+* accesos privilegiados.
+*/
 const INFRA_TYPES = [
 	"firewall",
 	"load-balancer",
 	"dns",
 	"gateway",
+	"api-gateway",
 	"ingress",
 	"egress",
 	"nat",
@@ -5869,6 +5875,8 @@ const INFRA_TYPES = [
 	"cdn",
 	"proxy",
 	"router",
+	"bastion",
+	"pam",
 	"other"
 ];
 const InfraType = _enum(INFRA_TYPES);
@@ -7929,6 +7937,18 @@ const PROTOCOLS = [
 		keywords: ["active directory"]
 	},
 	{
+		id: "ldaps",
+		port: 636,
+		name: "LDAPS",
+		icon: "glyph:server",
+		group: "identity",
+		keywords: [
+			"active directory",
+			"ldap sobre tls",
+			"ldap seguro"
+		]
+	},
+	{
 		id: "kerberos",
 		port: 88,
 		name: "Kerberos",
@@ -8248,7 +8268,8 @@ const INFRA_TYPE_LABEL = {
 	firewall: "Firewall",
 	"load-balancer": "Balanceador de carga",
 	dns: "DNS",
-	gateway: "API gateway",
+	gateway: "Gateway",
+	"api-gateway": "API gateway",
 	ingress: "Ingress",
 	egress: "Egress",
 	nat: "NAT",
@@ -8259,6 +8280,8 @@ const INFRA_TYPE_LABEL = {
 	cdn: "CDN",
 	proxy: "Proxy",
 	router: "Router",
+	bastion: "Bastión / jump host",
+	pam: "PAM",
 	other: "Infraestructura"
 };
 const POLICY_LABEL = {
@@ -12084,6 +12107,21 @@ function deployment() {
 			addresses: ["api.banca.example.com:443"],
 			environments: prod
 		}),
+		el({
+			id: "plataforma",
+			kind: "actor",
+			name: "Equipo de plataforma",
+			role: "SRE"
+		}),
+		el({
+			id: "bastion-prod",
+			kind: "infra",
+			name: "Bastión de acceso",
+			parent: "subnet-publica-prod",
+			infra: { type: "bastion" },
+			addresses: ["10.20.0.20"],
+			environments: prod
+		}),
 		named(instance("app-movil", "celular"), "App móvil"),
 		named(instance("web-app", "aws-prod"), "Web App"),
 		named(instance("api-gateway", "eks-prod", 3), "API Gateway"),
@@ -12130,6 +12168,26 @@ function deployment() {
 			protocols: ["https"],
 			ports: [8443]
 		}),
+		rel({
+			id: "plataforma--bastion-prod",
+			from: "plataforma",
+			to: "bastion-prod",
+			label: "Abre una sesión",
+			protocols: [{
+				id: "ssh",
+				ports: [22]
+			}]
+		}),
+		rel({
+			id: "bastion-prod--eks-prod",
+			from: "bastion-prod",
+			to: "eks-prod",
+			label: "Administra",
+			protocols: [{
+				id: "ssh",
+				ports: [22]
+			}]
+		}),
 		{
 			type: "view.add",
 			view: {
@@ -12143,6 +12201,10 @@ function deployment() {
 					cliente: {
 						x: -560,
 						y: 120
+					},
+					plataforma: {
+						x: 140,
+						y: -190
 					},
 					celular: {
 						x: -600,
@@ -12179,6 +12241,10 @@ function deployment() {
 						y: 170,
 						w: 300,
 						h: 490
+					},
+					"bastion-prod": {
+						x: 200,
+						y: 262
 					},
 					"alb-prod": {
 						x: 200,
@@ -20893,7 +20959,7 @@ attachments/                 # adjuntos que Aegon conserva tal cual
 | \`bus\` | 1–3 | system | \`bus: { broker, type, topics }\` (kafka, rabbitmq, sqs…; \`broker: other\` + \`customBroker\`), \`risk\` |
 | \`group\` | 1–3 | group | \`group: { provider: aws\\|gcp\\|azure\\|onprem\\|network\\|platform\\|other, region, account, cidr }\` |
 | \`node\` | despliegue | node | \`node: { type, provider, region, account, size, instances, vlan, gateway }\`, \`technology\`, \`addresses\`, \`interfaces\`, \`resource\` |
-| \`infra\` | despliegue | node | \`infra: { type }\` (firewall, load-balancer, dns, gateway, ingress, egress, nat, vpn, link, security-group, waf, cdn, proxy, router, other), \`technology\`, \`addresses\`, \`interfaces\`, \`resource\` |
+| \`infra\` | despliegue | node | \`infra: { type }\` (firewall, load-balancer, dns, gateway, api-gateway, ingress, egress, nat, vpn, link, security-group, waf, cdn, proxy, router, bastion, pam, other), \`technology\`, \`addresses\`, \`interfaces\`, \`resource\` |
 | \`instance\` | despliegue | node | \`instance: { of, replicas }\` (\`of\`: el container, store, bus o system que despliega), \`addresses\`, \`resource\` |
 
 Campos comunes: \`name\`, \`description\` (corta), \`docs\` (Markdown), \`groups\` (IDs de grupos),
@@ -111982,7 +112048,7 @@ Despliegue:
   --zone <zona>            Nodo o grupo: zona de confianza ("Restringida", "DMZ"); se ve en el título del marco
   --vlan <n>               Red o subred: ID de la VLAN (1 a 4094). El CIDR va en --addresses
   --gateway <ip>           Red o subred: su puerta de enlace por defecto
-  --infra-type <tipo>      Infraestructura: firewall, load-balancer, dns, gateway, ingress, egress, nat, vpn, link…
+  --infra-type <tipo>      Infraestructura: firewall, load-balancer, dns, gateway, api-gateway, bastion, pam, vpn, link…
   --of <id>                Instancia: el container, store, bus o system que despliega (el nombre es opcional)
   --replicas <n>           Instancia: réplicas
   --addresses <a,b>        IPs, CIDRs, hosts o URLs
