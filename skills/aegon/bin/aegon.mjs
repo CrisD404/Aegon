@@ -12219,8 +12219,8 @@ function deployment() {
 					"aws-prod": {
 						x: -200,
 						y: 0,
-						w: 1560,
-						h: 740
+						w: 1600,
+						h: 830
 					},
 					"cdn-prod": {
 						x: -160,
@@ -12233,72 +12233,72 @@ function deployment() {
 					"vpc-prod": {
 						x: 120,
 						y: 80,
-						w: 1200,
-						h: 620
+						w: 1240,
+						h: 710
 					},
 					"subnet-publica-prod": {
 						x: 160,
 						y: 170,
 						w: 300,
-						h: 490
+						h: 580
 					},
 					"bastion-prod": {
 						x: 200,
-						y: 262
+						y: 330
 					},
 					"alb-prod": {
 						x: 200,
-						y: 370
+						y: 462
 					},
 					"subnet-privada-prod": {
 						x: 500,
 						y: 170,
-						w: 780,
-						h: 490
+						w: 820,
+						h: 580
 					},
 					"eks-prod": {
 						x: 540,
 						y: 250,
 						w: 300,
-						h: 370
-					},
-					"api-gateway-prod": {
-						x: 580,
-						y: 330
+						h: 460
 					},
 					"cuentas-api-prod": {
 						x: 580,
-						y: 416
+						y: 330
+					},
+					"api-gateway-prod": {
+						x: 580,
+						y: 462
 					},
 					"pagos-api-prod": {
 						x: 580,
-						y: 502
+						y: 594
 					},
 					"banking-db-prod": {
-						x: 1e3,
+						x: 1060,
 						y: 330
 					},
 					"cache-prod": {
-						x: 1e3,
-						y: 416
+						x: 1060,
+						y: 462
 					},
 					"eventos-prod": {
-						x: 1e3,
-						y: 502
+						x: 1060,
+						y: 594
 					},
 					"dc-central": {
-						x: 1480,
-						y: 220,
+						x: 1520,
+						y: 372,
 						w: 300,
-						h: 200
+						h: 250
 					},
 					"core-bancario-prod": {
-						x: 1520,
-						y: 300
+						x: 1560,
+						y: 462
 					},
 					"pasarela-pagos": {
-						x: 1520,
-						y: 520
+						x: 1560,
+						y: 722
 					}
 				}
 			}
