@@ -51,6 +51,29 @@ export function floatingEnds(source: Rect, target: Rect): EdgeEnds {
   };
 }
 
+/**
+ * Carril de una flecha: sus dos puntas corridas `lane` píxeles hacia un costado del trazo. Las
+ * flechas que comparten las dos puntas (dos cosas del mismo equipo que salen por el mismo puerto
+ * hacia el mismo destino) van así en paralelo en vez de una sobre otra. El costado es el mismo
+ * para las de un sentido y las del otro.
+ */
+export function laneRects(source: Rect, target: Rect, lane: number | undefined): [Rect, Rect] {
+  if (!lane) return [source, target];
+  const a = center(source);
+  const b = center(target);
+  // De la punta de más a la izquierda (o más arriba) hacia la otra, sea cual sea el sentido.
+  const flip = a.x > b.x || (a.x === b.x && a.y > b.y);
+  const dx = flip ? a.x - b.x : b.x - a.x;
+  const dy = flip ? a.y - b.y : b.y - a.y;
+  const length = Math.hypot(dx, dy) || 1;
+  const x = (-dy / length) * lane;
+  const y = (dx / length) * lane;
+  return [
+    { ...source, x: source.x + x, y: source.y + y },
+    { ...target, x: target.x + x, y: target.y + y },
+  ];
+}
+
 /** Curvatura de las flechas curvas del lienzo (la misma que se le pasa a `getBezierPath`). */
 export const CURVATURE = 0.3;
 

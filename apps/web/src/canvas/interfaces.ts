@@ -1,4 +1,4 @@
-import { interfaceToward, interfacesOf, livesIn, networkGateway, pendingText, type Id, type Model, type NetworkInterface, type View } from '@aegon/core';
+import { interfacesOf, livesIn, networkGateway, pendingText, routeToward, type Id, type Model, type NetworkInterface, type View } from '@aegon/core';
 import { borderPoint, type Pt, type Rect } from './edges/geometry.ts';
 import { frameTitleRect } from './frames.ts';
 
@@ -245,14 +245,17 @@ export function layoutPorts(model: Model, view: View, rects: ReadonlyMap<string,
 }
 
 /**
- * Puerto en el que termina una flecha en vez de en el equipo: el de la interfaz por la que el
- * equipo habla con el otro extremo, si está enchufada a su red en este lienzo.
+ * Puerto en el que termina una flecha en vez de en el elemento: el de la interfaz por la que habla
+ * con el otro extremo, si está enchufada a su red en este lienzo. La interfaz es del propio
+ * elemento o, si es algo que corre dentro de un equipo (una instancia en una VM), de ese equipo:
+ * su tráfico sale por ahí.
  */
-export function edgePort(model: Model, view: View, owner: Id, peer: Id): string | undefined {
-  const index = interfaceToward(model, owner, peer);
-  if (index === null) return undefined;
-  const iface = interfacesOf(model.elements[owner])[index]!;
+export function edgePort(model: Model, view: View, end: Id, peer: Id): string | undefined {
+  const route = routeToward(model, end, peer);
+  // El puerto se dibuja con su equipo: si el equipo no está en el lienzo, no hay puerto.
+  if (!route || !view.nodes[route.host]) return undefined;
+  const iface = interfacesOf(model.elements[route.host])[route.index]!;
   // Una relación con la propia red no pasa por el puerto: va del equipo al marco.
-  if (iface.network === peer || !plugsIntoNetwork(model, view, owner, iface)) return undefined;
-  return portKey(owner, index);
+  if (iface.network === peer || !plugsIntoNetwork(model, view, route.host, iface)) return undefined;
+  return portKey(route.host, route.index);
 }

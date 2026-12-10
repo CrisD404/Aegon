@@ -31,7 +31,7 @@ import {
   type Status,
   type View,
 } from '@aegon/core';
-import { edgeEnds, floatingEnds, pointOnEdge, routedPointAlong, titleDetour, type Rect } from './edges/geometry.ts';
+import { edgeEnds, floatingEnds, laneRects, pointOnEdge, routedPointAlong, titleDetour, type Rect } from './edges/geometry.ts';
 import { edgePort, hasPorts, layoutPorts } from './interfaces.ts';
 import { frameTitleRect } from './frames.ts';
 
@@ -141,6 +141,12 @@ export interface RelationEdgeData extends Record<string, unknown> {
    */
   fromPort?: string;
   toPort?: string;
+  /**
+   * Carril: cuánto se corre la línea a un costado (en píxeles) cuando comparte sus dos puntas con
+   * otra, para no dibujarse encima. Pasa con lo que corre dentro de un equipo, que sale por los
+   * puertos del equipo: dos cosas suyas pueden ir por el mismo puerto al mismo destino.
+   */
+  lane?: number;
 }
 
 export type RelationFlowEdge = Edge<RelationEdgeData, 'relation'>;
@@ -588,8 +594,32 @@ export function deriveEdges(
       });
     }
   }
+  assignLanes(out);
   placeEdgeLabels(model, view, out);
   return out;
+}
+
+/** Separación entre dos flechas que van en carriles vecinos. */
+const LANE_GAP = 10;
+
+/** Abre en carriles paralelos las flechas que pasan por un puerto de red y comparten sus dos puntas. */
+function assignLanes(edges: RelationFlowEdge[]): void {
+  const groups = new Map<string, RelationFlowEdge[]>();
+  for (const edge of edges) {
+    const data = edge.data;
+    if (!data || (!data.fromPort && !data.toPort)) continue;
+    const a = data.fromPort ?? edge.source;
+    const b = data.toPort ?? edge.target;
+    const key = a < b ? `${a}|${b}` : `${b}|${a}`;
+    groups.set(key, [...(groups.get(key) ?? []), edge]);
+  }
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    group.sort((x, y) => (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
+    group.forEach((edge, i) => {
+      edge.data!.lane = (i - (group.length - 1) / 2) * LANE_GAP;
+    });
+  }
 }
 
 /** Puntos del trazo donde se prueba la etiqueta: primero el medio, después hacia los extremos. */
@@ -646,10 +676,11 @@ function placeEdgeLabels(model: Model, view: View, edges: RelationFlowEdge[]): v
       if (p.onNetwork) ports.set(p.key, p.rect);
     }
   }
-  const endRects = (edge: RelationFlowEdge): [Rect | undefined, Rect | undefined] => [
-    (edge.data?.fromPort ? ports.get(edge.data.fromPort) : undefined) ?? rects.get(edge.source),
-    (edge.data?.toPort ? ports.get(edge.data.toPort) : undefined) ?? rects.get(edge.target),
-  ];
+  const endRects = (edge: RelationFlowEdge): [Rect | undefined, Rect | undefined] => {
+    const s = (edge.data?.fromPort ? ports.get(edge.data.fromPort) : undefined) ?? rects.get(edge.source);
+    const t = (edge.data?.toPort ? ports.get(edge.data.toPort) : undefined) ?? rects.get(edge.target);
+    return s && t ? laneRects(s, t, edge.data?.lane) : [s, t];
+  };
   // Marcos a los que cada flecha entra o de los que sale (contienen una sola de sus puntas): si
   // lo hace por arriba, esquiva su título. Las que se desvían llevan la etiqueta sobre su trazo.
   const frames = [...rects].filter(([id]) => isFrameInView(model, view, id)).map(([id, frame]) => ({ id, frame, title: frameTitleRect(model.elements[id]!, frame) }));

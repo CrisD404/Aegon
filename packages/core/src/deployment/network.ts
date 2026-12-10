@@ -99,14 +99,15 @@ export function networkCandidates(model: Model, id: Id): Extract<Element, { kind
 
 /**
  * Interfaz por la que un equipo habla con otro elemento: la de la red que comparten (el otro está
- * dentro de esa red o tiene una interfaz en ella) o, si no comparten ninguna, la única que tiene
- * puerta de enlace. Devuelve su posición en `interfaces`, o null si no hay una sola respuesta.
+ * dentro de esa red o tiene una interfaz en ella, suya o del equipo donde corre) o, si no comparten
+ * ninguna, la única que tiene puerta de enlace. Devuelve su posición en `interfaces`, o null si no
+ * hay una sola respuesta o si el otro corre dentro del equipo (se hablan sin salir a la red).
  */
 export function interfaceToward(model: Model, owner: Id, peer: Id): number | null {
   const interfaces = interfacesOf(model.elements[owner]);
-  if (!interfaces.length) return null;
-  const peerEl = model.elements[peer];
-  const reach = new Set<Id>([peer, ...ancestorsOf(model, peer).map((a) => a.id), ...interfacesOf(peerEl).map((i) => i.network)]);
+  if (!interfaces.length || livesIn(model, peer, owner)) return null;
+  const peerHost = networkHost(model, peer);
+  const reach = new Set<Id>([peer, ...ancestorsOf(model, peer).map((a) => a.id), ...interfacesOf(peerHost ? model.elements[peerHost] : undefined).map((i) => i.network)]);
   // Las redes que los dos tienen por arriba (el datacenter que los contiene a ambos) no dicen nada.
   for (const a of ancestorsOf(model, owner)) reach.delete(a.id);
   const shared = interfaces.flatMap((i, index) => (reach.has(i.network) ? [index] : []));
@@ -114,6 +115,18 @@ export function interfaceToward(model: Model, owner: Id, peer: Id): number | nul
   if (shared.length > 1) return null;
   const routed = interfaces.flatMap((i, index) => (i.gateway ? [index] : []));
   return routed.length === 1 ? routed[0]! : null;
+}
+
+/**
+ * Por dónde sale a la red lo que un elemento habla con otro: el equipo que tiene las interfaces (él
+ * mismo o, si es algo que corre adentro, el que lo contiene) y cuál de ellas usa. Null si no hay
+ * equipo con interfaces, si no hay una sola respuesta o si los dos corren en el mismo equipo.
+ */
+export function routeToward(model: Model, id: Id, peer: Id): { host: Id; index: number } | null {
+  const host = networkHost(model, id);
+  if (!host || peer === host) return null;
+  const index = interfaceToward(model, host, peer);
+  return index === null ? null : { host, index };
 }
 
 /** Puerta de enlace por defecto de una red (`node.gateway`). */

@@ -122,6 +122,41 @@ describe('flechas que terminan en un puerto', () => {
     const prod = deriveEdges(model, model.views['home-banking-despliegue-prod']!, none, none, none);
     expect(prod.some((e) => e.data!.fromPort || e.data!.toPort)).toBe(false);
   });
+
+  // Una instancia que corre dentro de la sonda, con sus propias relaciones.
+  const instance = (id: string): Op[] => [
+    { type: 'element.add', element: { id, kind: 'instance', name: id, parent: 'sonda-monitoreo', environments: ['prod'], instance: { of: 'core-bancario' } } },
+    { type: 'view.place', view: VIEW, nodes: { [id]: { x: 380, y: 412 } } },
+  ];
+  const connect = (from: string, to: string): Op => ({ type: 'relation.add', relation: { id: `${from}--${to}`, from, to } });
+
+  it('lo que corre dentro de un equipo sale por los puertos del equipo', () => {
+    const inside = [...instance('agente'), connect('agente', 'cajeros'), connect('fw-perimetral', 'agente')].reduce(run, model);
+    const placed = inside.views[VIEW]!;
+    expect(edgePort(inside, placed, 'agente', 'cajeros')).toBe('sonda-monitoreo#1');
+    expect(edgePort(inside, placed, 'agente', 'fw-perimetral')).toBe('sonda-monitoreo#0');
+    // Con el propio equipo, o con otra cosa que corre en él, no se sale a la red.
+    expect(edgePort(inside, placed, 'agente', 'sonda-monitoreo')).toBeUndefined();
+    const edges = deriveEdges(inside, placed, none, none, none);
+    const data = (id: string) => edges.find((e) => e.id === id)!.data!;
+    expect(data('agente--cajeros')).toMatchObject({ fromPort: 'sonda-monitoreo#1' });
+    expect(data('fw-perimetral--agente')).toMatchObject({ toPort: 'sonda-monitoreo#0' });
+    // Si el equipo no está en el lienzo no hay puerto: la flecha sale de la instancia.
+    const { 'sonda-monitoreo': _host, ...rest } = placed.nodes;
+    expect(edgePort(inside, { ...placed, nodes: rest }, 'agente', 'cajeros')).toBeUndefined();
+  });
+
+  it('dos flechas por el mismo puerto hacia el mismo destino van en carriles, no una sobre otra', () => {
+    // La sonda ya consulta a los cajeros; el agente también, por el mismo puerto.
+    const inside = [...instance('agente'), connect('agente', 'cajeros'), connect('agente', 'enlace-sucursales')].reduce(run, model);
+    const edges = deriveEdges(inside, inside.views[VIEW]!, none, none, none);
+    const lane = (id: string) => edges.find((e) => e.id === id)!.data!.lane;
+    expect([lane('agente--cajeros'), lane('sonda-monitoreo--cajeros')]).toEqual([-5, 5]);
+    expect([lane('agente--enlace-sucursales'), lane('sonda-monitoreo--enlace-sucursales')]).toEqual([-5, 5]);
+    // Las que no comparten sus dos puntas con otra van por el medio, como siempre.
+    expect(edges.filter((e) => e.data!.lane !== undefined)).toHaveLength(4);
+    expect(deriveEdges(model, view, none, none, none).some((e) => e.data!.lane !== undefined)).toBe(false);
+  });
 });
 
 describe('datos de red y pendientes en el lienzo', () => {

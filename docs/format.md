@@ -408,6 +408,9 @@ interfaces:
 - Una flecha hacia el equipo termina en el puerto de la red que comparte con el otro extremo; si
   no comparten ninguna, en el de la interfaz que tiene `gateway`. Cuando no hay una sola
   respuesta, llega al equipo.
+- Lo que corre dentro del equipo (una instancia en una VM) sale por las interfaces del equipo: sus
+  flechas también terminan en esos puertos, sin mover la relación al equipo. Si dos flechas van
+  por el mismo puerto hacia el mismo destino, se dibujan en paralelo.
 - Al eliminar una red, las interfaces que estaban en ella se quitan. Al copiar un despliegue a otro
   ambiente, las interfaces siguen a la copia de su red, sin IP ni puerta de enlace.
 

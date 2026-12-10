@@ -23,6 +23,7 @@ import { usePortRect } from '../ports.ts';
 import {
   CURVATURE,
   edgeEnds,
+  laneRects,
   longestSegment,
   nearestAnchor,
   pointOnEdge,
@@ -253,10 +254,12 @@ function RelationEdgeImpl({ id, source, target, data, selected }: EdgeProps<Rela
           const frame = rectOf(node);
           return [{ frame, title: { x: frame.x + f.x, y: frame.y + f.y, w: f.w, h: f.h } }];
         });
-  const detour = titled.length ? titleDetour(sr, tr, titled) : [];
+  // Si comparte las dos puntas con otra flecha, va en su carril: corrida a un costado.
+  const [sl, tl] = laneRects(sr, tr, data.lane);
+  const detour = titled.length ? titleDetour(sl, tl, titled) : [];
   const via = routed ? points : detour;
 
-  const params: EdgeEnds = edgeEnds(sr, tr, { from: fromAt, to: toAt, points: via });
+  const params: EdgeEnds = edgeEnds(sl, tl, { from: fromAt, to: toAt, points: via });
   let path: string;
   let labelX: number;
   let labelY: number;
