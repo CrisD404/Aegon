@@ -1,5 +1,6 @@
 import { ancestorsOf, hasParentCycle, indexOf, sortedValues, type Model } from '../model/index.ts';
 import { DEPLOYMENT_KINDS, INSTANCE_OF_KINDS, type Element, type FlowStep, type Id, type LeafStep, type View } from '../schema/index.ts';
+import { interfaceDiagnostics } from '../deployment/network.ts';
 import {
   KINDS_FOR_LEVEL,
   PARENT_KINDS,
@@ -106,6 +107,8 @@ export function validateModel(model: Model): Diagnostic[] {
       out.push({ severity: 'info', code: 'not-in-view', message: `"${el.name}" no aparece en ningún lienzo`, entity });
     }
   }
+
+  out.push(...interfaceDiagnostics(model));
 
   const pairs = new Map<string, Id>();
   for (const rel of sortedValues(model.relations)) {

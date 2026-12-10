@@ -29,7 +29,7 @@ const ORDER = {
   workspace: ['schema', 'id', 'name', 'description', 'organization', 'architect', 'code', 'version', 'date', 'defaultView', 'strictC4', 'environments', 'finops', 'extensions'],
   element: [
     'id', 'kind', 'name', 'description', 'parent', 'groups', 'scope', 'status', 'risk', 'technology',
-    'containerType', 'role', 'store', 'bus', 'group', 'node', 'infra', 'instance', 'addresses', 'resource', 'owner',
+    'containerType', 'role', 'store', 'bus', 'group', 'node', 'infra', 'instance', 'addresses', 'interfaces', 'resource', 'owner',
     'tags', 'links', 'environments', 'finops', 'load', 'properties', 'docs', 'extensions',
   ],
   relation: ['id', 'from', 'to', 'label', 'description', 'protocols', 'ports', 'direction', 'back', 'calls', 'status', 'tags', 'properties', 'extensions'],
@@ -40,6 +40,7 @@ const ORDER = {
   group: ['provider', 'region', 'account', 'cidr'],
   node: ['type', 'provider', 'region', 'account', 'size', 'instances'],
   instance: ['of', 'replicas'],
+  interface: ['name', 'network', 'address', 'gateway'],
   layout: ['x', 'y', 'w', 'h'],
   link: ['label', 'url'],
   edge: ['shape', 'hidden', 'from', 'to', 'points', 'labelAt', 'backLabelAt'],
@@ -78,6 +79,7 @@ export function canonicalElement(el: Element, environments: readonly string[] = 
   if ('group' in el && el.group) value.group = ordered(el.group, ORDER.group);
   if ('node' in el && el.node) value.node = ordered(el.node, ORDER.node);
   if ('instance' in el && el.instance) value.instance = ordered(el.instance, ORDER.instance);
+  if ('interfaces' in el && el.interfaces) value.interfaces = el.interfaces.map((i) => ordered(i, ORDER.interface));
   if (el.links) value.links = el.links.map((l) => ordered(l, ORDER.link));
   if (el.properties) value.properties = orderedRecord(el.properties, (v) => v);
   if (el.finops) {

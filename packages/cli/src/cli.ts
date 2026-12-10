@@ -44,6 +44,13 @@ function oneOf<T extends string>(v: Values[string], allowed: readonly T[], name:
   return v as T;
 }
 
+/** `eth0:vlan-gestion:10.50.10.5:10.50.10.1` → la interfaz (IP y puerta de enlace son opcionales). */
+function parseInterface(text: string): { name: string; network: string; address?: string; gateway?: string } {
+  const [name, network, address, gateway, ...rest] = text.split(':').map((s) => s.trim());
+  if (!name || !network || rest.length) throw new UsageError(`--interface inválida "${text}": usá nombre:red[:ip[:gateway]]`);
+  return { name, network, ...(address ? { address } : {}), ...(gateway ? { gateway } : {}) };
+}
+
 async function openWorkspace(io: Io, values: Values): Promise<Workspace> {
   const dir = str(values.workspace);
   return Workspace.open(resolve(io.cwd, dir ?? '.'), { searchUp: !dir });
@@ -118,6 +125,8 @@ Despliegue:
   --of <id>                Instancia: el container, store, bus o system que despliega (el nombre es opcional)
   --replicas <n>           Instancia: réplicas
   --addresses <a,b>        IPs, CIDRs, hosts o URLs
+  --interface <n:red[:ip[:gw]]>  Nodo o infraestructura: interfaz en otra red (repetible).
+                           eth0:vlan-gestion:10.50.10.5:10.50.10.1 (sin gateway, solo ve su red)
   --resource <id>          ID del recurso en el proveedor (vpc-…, i-…, ARN)
   --env <a,b>              Ambientes donde existe
   --external               Elemento externo (fuera de la organización)
@@ -148,6 +157,7 @@ Despliegue:
       of: { type: 'string' },
       replicas: { type: 'string' },
       addresses: { type: 'string' },
+      interface: { type: 'string', multiple: true },
       resource: { type: 'string' },
       env: { type: 'string' },
       external: { type: 'boolean' },
@@ -190,6 +200,7 @@ Despliegue:
           of: str(v.of),
           replicas: num(v.replicas, 'replicas'),
           addresses: list(v.addresses as string | undefined),
+          interfaces: Array.isArray(v.interface) ? v.interface.map(parseInterface) : undefined,
           resource: str(v.resource),
           environments: list(v.env as string | undefined),
           external: !!v.external,

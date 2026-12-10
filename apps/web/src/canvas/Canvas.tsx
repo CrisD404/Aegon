@@ -68,6 +68,8 @@ import { CostChip } from './CostChip.tsx';
 import { FlowOverlay } from './FlowOverlay.tsx';
 import { FlowPlayer } from './FlowPlayer.tsx';
 import { CommentPlacer, CommentsLayer, StepPicker } from './Comments.tsx';
+import { InterfacesLayer } from './InterfacesLayer.tsx';
+import { PortsContext, createPortStore } from './ports.ts';
 
 /** Color de cada nodo en el minimapa: el de su tipo (los grupos, solo el contorno del marco). */
 function minimapColor(node: Node): string {
@@ -944,6 +946,9 @@ export function Canvas() {
 
   const [lodName, lodScale] = lod.split(':');
   const isEmpty = !!view && Object.keys(view.nodes).length === 0;
+  // Puertos de red del lienzo: los publica la capa que los dibuja y los leen las flechas.
+  const portStore = useMemo(() => createPortStore(), []);
+  const pickPort = useCallback((owner: string) => useUi.getState().select([owner]), []);
 
   return (
     <div
@@ -958,6 +963,7 @@ export function Canvas() {
     >
       <CanvasContextMenu target={ctx} onOpenGhost={(x, y) => openGhost(x, y)}>
         <LodContext.Provider value={lodName as Lod}>
+          <PortsContext.Provider value={portStore}>
           <ReactFlow<AegonNode, RelationFlowEdge>
             onMoveStart={onMoveStart}
             onMoveEnd={onMoveEnd}
@@ -1023,9 +1029,11 @@ export function Canvas() {
             </ViewportPortal>
             <SelectionToolbar />
             <DropTargetMarker id={dropTarget} />
+            {view ? <InterfacesLayer model={model} view={view} nodes={nodes} onPick={pickPort} /> : null}
             {view ? <FlowOverlay view={view} /> : null}
             {view ? <CommentsLayer view={view} /> : null}
           </ReactFlow>
+          </PortsContext.Provider>
         </LodContext.Provider>
       </CanvasContextMenu>
       {rulers && !presenting ? <Rulers /> : null}

@@ -130,6 +130,7 @@ export function demoModel(id = 'banca-digital'): Model {
     },
     ...finops(),
     ...deployment(),
+    ...datacenterNetwork(),
     ...flowsAndComments(),
   ];
   return applyOps(emptyModel(id, 'Banca digital (demo)'), ops).model;
@@ -232,6 +233,66 @@ function deployment(): Op[] {
           'core-bancario-prod': { x: 1520, y: 300 },
           'pasarela-pagos': { x: 1520, y: 520 },
         },
+      },
+    },
+  ];
+}
+
+/**
+ * Red del datacenter: una sonda de monitoreo con una interfaz en cada VLAN. Solo la de gestión
+ * tiene puerta de enlace (sale por el firewall perimetral); por las otras dos ve su red y nada más.
+ */
+function datacenterNetwork(): Op[] {
+  const el = (element: Extract<Op, { type: 'element.add' }>['element']): Op => ({ type: 'element.add', element });
+  const rel = (relation: Extract<Op, { type: 'relation.add' }>['relation']): Op => ({ type: 'relation.add', relation });
+  const vlan = (id: string, name: string, cidr: string): Op => el({ id, kind: 'node', name, parent: 'dc-central', node: { type: 'subnet', provider: 'onprem' }, addresses: [cidr] });
+  return [
+    vlan('vlan-gestion', 'VLAN de gestión', '10.50.10.0/24'),
+    vlan('vlan-cajeros', 'VLAN de cajeros', '10.50.20.0/24'),
+    vlan('vlan-sucursales', 'VLAN de sucursales', '10.50.30.0/24'),
+    el({
+      id: 'sonda-monitoreo', kind: 'node', name: 'Sonda de monitoreo', parent: 'dc-central',
+      description: 'Appliance virtual que mide la red de cajeros y de sucursales.',
+      node: { type: 'vm', provider: 'onprem', size: '4 vCPU · 8 GB' },
+      interfaces: [
+        { name: 'eth0', network: 'vlan-gestion', address: '10.50.10.5', gateway: '10.50.10.1' },
+        { name: 'eth1', network: 'vlan-cajeros', address: '10.50.20.5' },
+        { name: 'eth2', network: 'vlan-sucursales', address: '10.50.30.5' },
+      ],
+    }),
+    el({ id: 'fw-perimetral', kind: 'infra', name: 'Firewall perimetral', parent: 'vlan-gestion', infra: { type: 'firewall' }, addresses: ['10.50.10.1'] }),
+    el({ id: 'consola-monitoreo', kind: 'infra', name: 'Consola de monitoreo', parent: 'vlan-gestion', infra: { type: 'other' }, addresses: ['10.50.10.20'] }),
+    el({ id: 'cajeros', kind: 'node', name: 'Cajeros automáticos', parent: 'vlan-cajeros', node: { type: 'device', instances: 40 } }),
+    el({ id: 'enlace-sucursales', kind: 'infra', name: 'Enlace con sucursales', parent: 'vlan-sucursales', infra: { type: 'link' }, addresses: ['10.50.30.20'] }),
+
+    rel({ id: 'operador--fw-perimetral', from: 'operador', to: 'fw-perimetral', label: 'Administra la sonda', protocols: [{ id: 'https', ports: [8443] }] }),
+    rel({ id: 'fw-perimetral--sonda-monitoreo', from: 'fw-perimetral', to: 'sonda-monitoreo', label: 'Deja pasar', protocols: [{ id: 'https', ports: [8443] }] }),
+    rel({ id: 'sonda-monitoreo--consola-monitoreo', from: 'sonda-monitoreo', to: 'consola-monitoreo', label: 'Envía métricas', protocols: [{ id: 'https', ports: [443] }] }),
+    rel({ id: 'sonda-monitoreo--cajeros', from: 'sonda-monitoreo', to: 'cajeros', label: 'Consulta el estado', protocols: [{ id: 'snmp', ports: [161] }] }),
+    rel({ id: 'sonda-monitoreo--enlace-sucursales', from: 'sonda-monitoreo', to: 'enlace-sucursales', label: 'Mide el enlace', protocols: ['icmp'] }),
+
+    {
+      type: 'view.add',
+      view: {
+        id: 'datacenter-red-prod',
+        name: 'Datacenter · Red de monitoreo',
+        level: 'deployment',
+        environment: 'prod',
+        description: 'Las redes del datacenter y la sonda que las mide, con una interfaz en cada una.',
+        nodes: {
+          operador: { x: -360, y: 150 },
+          'dc-central': { x: 0, y: 0, w: 1240, h: 830 },
+          'vlan-gestion': { x: 40, y: 80, w: 1160, h: 190 },
+          'fw-perimetral': { x: 80, y: 150 },
+          'consola-monitoreo': { x: 940, y: 150 },
+          'sonda-monitoreo': { x: 440, y: 350, w: 480, h: 140 },
+          'vlan-cajeros': { x: 40, y: 560, w: 540, h: 230 },
+          cajeros: { x: 80, y: 626, w: 240, h: 140 },
+          'vlan-sucursales': { x: 640, y: 560, w: 560, h: 230 },
+          'enlace-sucursales': { x: 940, y: 650 },
+        },
+        // El operador también consulta el core, pero eso no es de este lienzo.
+        edges: { 'operador--core-bancario': { hidden: true } },
       },
     },
   ];

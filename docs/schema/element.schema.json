@@ -1589,6 +1589,38 @@
             "minLength": 1
           }
         },
+        "interfaces": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 40
+              },
+              "network": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80,
+                "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]*$"
+              },
+              "address": {
+                "type": "string",
+                "minLength": 1
+              },
+              "gateway": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "name",
+              "network"
+            ],
+            "additionalProperties": false
+          }
+        },
         "resource": {
           "type": "string"
         },
@@ -1806,6 +1838,38 @@
           "items": {
             "type": "string",
             "minLength": 1
+          }
+        },
+        "interfaces": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 40
+              },
+              "network": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80,
+                "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]*$"
+              },
+              "address": {
+                "type": "string",
+                "minLength": 1
+              },
+              "gateway": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "name",
+              "network"
+            ],
+            "additionalProperties": false
           }
         },
         "resource": {

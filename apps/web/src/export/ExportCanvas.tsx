@@ -9,6 +9,8 @@ import { DeploymentNode } from '../canvas/nodes/DeploymentNode.tsx';
 import { OpenNode } from '../canvas/nodes/OpenNode.tsx';
 import { EdgeMarkers, RelationEdge } from '../canvas/edges/RelationEdge.tsx';
 import { CommentsLayer } from '../canvas/Comments.tsx';
+import { InterfacesLayer } from '../canvas/InterfacesLayer.tsx';
+import { PortsContext, createPortStore } from '../canvas/ports.ts';
 import { LodContext } from '../canvas/lod.ts';
 import type { SheetTone } from './ExportSheet.tsx';
 import { withInlinedSvgStyles } from './svg-styles.ts';
@@ -66,6 +68,7 @@ function ExportFlow({ model, view, tone, pixelRatio, comments, background, onCap
     return boundary ? [boundary, ...plain] : plain;
   }, [model, view]);
   const edges = useMemo(() => deriveEdges(model, view, NONE, NONE, NONE), [model, view]);
+  const portStore = useMemo(() => createPortStore(), []);
   const done = useRef(false);
   const mounted = useRef(true);
 
@@ -104,6 +107,7 @@ function ExportFlow({ model, view, tone, pixelRatio, comments, background, onCap
   return (
     <div ref={shellRef} style={{ width: '100%', height: '100%' }}>
       <LodContext.Provider value="near">
+        <PortsContext.Provider value={portStore}>
         <ReactFlow<AegonNode, RelationFlowEdge>
           nodes={nodes}
           edges={edges}
@@ -125,8 +129,10 @@ function ExportFlow({ model, view, tone, pixelRatio, comments, background, onCap
           <ViewportPortal>
             <EdgeMarkers />
           </ViewportPortal>
+          <InterfacesLayer model={model} view={view} nodes={nodes} />
           {comments ? <CommentsLayer view={view} /> : null}
         </ReactFlow>
+        </PortsContext.Provider>
       </LodContext.Provider>
     </div>
   );
@@ -149,7 +155,7 @@ async function captureViewport(shell: HTMLElement | null, nodes: Node[], opts: {
     x2 = Math.max(x2, r.right - origin.left);
     y2 = Math.max(y2, r.bottom - origin.top);
   };
-  for (const el of viewport.querySelectorAll<HTMLElement>('.react-flow__node, .c4-edge-label')) extend(el.getBoundingClientRect());
+  for (const el of viewport.querySelectorAll<HTMLElement>('.react-flow__node, .c4-edge-label, .c4-port')) extend(el.getBoundingClientRect());
   if (opts.comments) for (const el of viewport.querySelectorAll<HTMLElement>('.comment-pin')) extend(el.getBoundingClientRect());
   if (!Number.isFinite(x1)) return null;
   const width = Math.ceil(x2 - x1 + padding * 2);

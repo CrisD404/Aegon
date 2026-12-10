@@ -250,6 +250,34 @@ describe('aegon add (despliegue)', () => {
     expect(api.y).toBeGreaterThan(ocp.y);
     expect((await cli(dir, 'validate')).code).toBe(0);
   });
+
+  it('un equipo en varias redes lleva una interfaz por red', async () => {
+    const base = applyOp(sampleModel(), {
+      type: 'batch',
+      ops: [
+        { type: 'element.add', element: { id: 'vlan-a', kind: 'node', name: 'VLAN A', node: { type: 'subnet' }, addresses: ['10.50.10.0/24'] } },
+        { type: 'element.add', element: { id: 'vlan-b', kind: 'node', name: 'VLAN B', node: { type: 'subnet' }, addresses: ['10.50.20.0/24'] } },
+      ],
+    }).model;
+    const dir = tempWorkspace(base);
+    const ok = await cli(dir, 'add', 'node', 'Sonda', '--node-type', 'vm', '--interface', 'eth0:vlan-a:10.50.10.5:10.50.10.1', '--interface', 'eth1:VLAN B:10.50.20.5');
+    expect(ok.code).toBe(0);
+    expect((await modelOnDisk(dir)).elements.sonda).toMatchObject({
+      interfaces: [
+        { name: 'eth0', network: 'vlan-a', address: '10.50.10.5', gateway: '10.50.10.1' },
+        { name: 'eth1', network: 'vlan-b', address: '10.50.20.5' },
+      ],
+    });
+    expect((await cli(dir, 'validate')).code).toBe(0);
+    // Una IP fuera de la red se crea igual y se avisa; una red que no existe o mal escrita, no.
+    const off = await cli(dir, 'add', 'infra', 'Firewall', '--infra-type', 'firewall', '--interface', 'port1:vlan-a:10.99.0.1', '--json');
+    expect(off.code).toBe(0);
+    expect(JSON.parse(off.out).warnings.join(' ')).toContain('10.50.10.0/24');
+    expect((await cli(dir, 'add', 'node', 'Otra', '--interface', 'eth0:no-existe')).code).not.toBe(0);
+    expect((await cli(dir, 'add', 'node', 'Otra', '--interface', 'eth0')).code).toBe(2);
+    expect((await cli(dir, 'add', 'node', 'Otra', '--interface', 'eth0:web')).err).toContain('se conecta a una red');
+    expect((await modelOnDisk(dir)).elements.otra).toBeUndefined();
+  });
 });
 
 describe('aegon layout', () => {

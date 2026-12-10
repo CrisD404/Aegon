@@ -299,6 +299,13 @@ function removeElement(model: Model, id: Id): ApplyResult {
     }
   }
 
+  // Las interfaces de otros equipos que estaban en una red que se va.
+  for (const el of Object.values(model.elements).sort((a, b) => a.id.localeCompare(b.id))) {
+    if (targetSet.has(el.id) || (el.kind !== 'node' && el.kind !== 'infra') || !el.interfaces?.some((i) => targetSet.has(i.network))) continue;
+    const interfaces = el.interfaces.filter((i) => !targetSet.has(i.network));
+    steps.push({ type: 'element.update', id: el.id, patch: { interfaces: interfaces.length ? interfaces : null } });
+  }
+
   let current = model;
   const inverses: Op[] = [];
   for (const step of steps) {

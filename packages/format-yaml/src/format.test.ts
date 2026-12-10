@@ -89,6 +89,20 @@ describe('serialize / parse', () => {
     expect(files.get('model/elements/db.yaml')).toContain('store:\n  engine: postgresql\n  type: relational\n');
   });
 
+  it('las interfaces de red van una por renglón, con las claves en orden', () => {
+    const model = applyOp(demoModel(), {
+      type: 'element.update',
+      id: 'sonda-monitoreo',
+      // Las claves llegan desordenadas: el archivo las escribe siempre igual.
+      patch: { interfaces: [{ gateway: '10.50.10.1', address: '10.50.10.5', network: 'vlan-gestion', name: 'eth0' }, { network: 'vlan-cajeros', name: 'eth1' }] },
+    }).model;
+    const files = serializeWorkspace(model);
+    expect(files.get('model/elements/sonda-monitoreo.yaml')).toContain(
+      'interfaces:\n  - name: eth0\n    network: vlan-gestion\n    address: 10.50.10.5\n    gateway: 10.50.10.1\n  - name: eth1\n    network: vlan-cajeros\n',
+    );
+    expect(parseWorkspace(files).model.elements['sonda-monitoreo']).toEqual(model.elements['sonda-monitoreo']);
+  });
+
   it('conserva comentarios en archivos sin cambios y la cabecera en los modificados', () => {
     const model = sampleModel();
     const files = serializeWorkspace(model);

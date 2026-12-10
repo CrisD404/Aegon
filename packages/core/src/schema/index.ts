@@ -283,6 +283,24 @@ export const NodeDetails = z.object({
 export type NodeDetails = z.infer<typeof NodeDetails>;
 
 /**
+ * Interfaz de red de un equipo: lo conecta a una red además de la que lo contiene (`parent`). Así
+ * una VM, un servidor o un firewall puede estar en varias redes a la vez.
+ */
+export const NetworkInterface = z.object({
+  /** Nombre corto (`eth0`, `ens192`, `port1`). */
+  name: z.string().min(1).max(40),
+  /** Red o subred (un nodo de despliegue) a la que está conectada. */
+  network: Id,
+  /** IP de la interfaz en esa red. */
+  address: z.string().min(1).optional(),
+  /** Puerta de enlace por la que sale. Sin el campo, la interfaz solo ve su red (tráfico lateral). */
+  gateway: z.string().min(1).optional(),
+});
+export type NetworkInterface = z.infer<typeof NetworkInterface>;
+
+const Interfaces = z.array(NetworkInterface);
+
+/**
  * Nodo de despliegue: algo que ejecuta o aloja software (datacenter, nube, VPC, clúster,
  * namespace, servidor, VM…). Se anidan con `parent`.
  */
@@ -292,6 +310,8 @@ export const DeploymentNode = z.object({
   node: NodeDetails,
   technology: z.array(z.string()).optional(),
   addresses: Addresses.optional(),
+  /** Interfaces de red: una por cada red a la que está conectado el equipo. */
+  interfaces: Interfaces.optional(),
   /** ID del recurso en el proveedor (`vpc-0a1b…`, `i-0123…`, ARN). */
   resource: z.string().optional(),
   risk: Risk.optional(),
@@ -325,6 +345,8 @@ export const InfraNode = z.object({
   infra: z.object({ type: InfraType }),
   technology: z.array(z.string()).optional(),
   addresses: Addresses.optional(),
+  /** Interfaces de red: una por cada red en la que tiene una pata (un firewall, un balanceador). */
+  interfaces: Interfaces.optional(),
   resource: z.string().optional(),
   risk: Risk.optional(),
 });

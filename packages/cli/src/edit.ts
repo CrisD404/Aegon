@@ -20,6 +20,8 @@ import {
   findProtocol,
   findTechnology,
   freePositions,
+  interfaceDiagnostics,
+  nextInterfaceName,
   placementProblem,
   relationBackWith,
   relationBetween,
@@ -35,6 +37,7 @@ import {
   type GroupProvider,
   type Id,
   type InfraType,
+  type NetworkInterface,
   type NodeType,
   type Model,
   type NodeLayout,
@@ -138,6 +141,8 @@ export interface AddElementInput {
   addresses?: string[];
   /** node/infra/instance: ID del recurso en el proveedor. */
   resource?: string;
+  /** node/infra: interfaces de red, una por red (la red, por ID o nombre; sin `name` sigue la serie eth0, eth1…). */
+  interfaces?: { name?: string; network: string; address?: string; gateway?: string }[];
   /** Ambientes donde existe (IDs del workspace). */
   environments?: string[];
   external?: boolean;
@@ -270,14 +275,28 @@ export function planAddElement(model: Model, input: AddElementInput): AddElement
     } else warnings.push('"addresses" y "resource" solo aplican a elementos de despliegue (node, infra, instance): se ignoran');
   }
 
+  if (input.interfaces?.length) {
+    if (kind === 'node' || kind === 'infra') {
+      const interfaces: NetworkInterface[] = [];
+      for (const i of input.interfaces) {
+        const network = resolveRef(elements, i.network, 'red');
+        if (network.kind !== 'node') throw new WorkspaceError('invalid-field', `Una interfaz se conecta a una red (un nodo de despliegue); "${network.name}" es un ${network.kind}`);
+        interfaces.push({ name: i.name?.trim() || nextInterfaceName(interfaces), network: network.id, ...(i.address ? { address: i.address } : {}), ...(i.gateway ? { gateway: i.gateway } : {}) });
+      }
+      fields.interfaces = interfaces;
+    } else warnings.push('"interfaces" solo aplica a un nodo o a infraestructura (node, infra): se ignoran');
+  }
+
   const view = input.view ? resolveRef(sortedValues(model.views), input.view, 'lienzo') : undefined;
   const created = createElementOp(model, { kind, name, fields: fields as Partial<Element>, view: view?.id });
+  // Se aplica a un borrador para validar el elemento y su ubicación antes de tocar el disco.
+  const draft = applyOp(model, created.op).model;
+  // Lo que no cierra en sus interfaces (una IP fuera de la red, dos puertas de enlace) se avisa acá.
+  if (fields.interfaces) for (const d of interfaceDiagnostics(draft)) if (d.entity?.id === created.id) warnings.push(d.message);
   if (!view) {
     const element = (created.op as Extract<Op, { type: 'element.add' }>).element;
     return { op: created.op, id: created.id, element, warnings };
   }
-  // Se aplica a un borrador para validar el elemento y su ubicación antes de tocar el disco.
-  const draft = applyOp(model, created.op).model;
   const element = draft.elements[created.id]!;
   const problem = placementProblem(draft, view, element);
   if (problem) throw new WorkspaceError('invalid-placement', `${problem} ("${element.name}" en "${view.name}")`);

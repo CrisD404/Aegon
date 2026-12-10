@@ -5787,6 +5787,16 @@ const NodeDetails = object({
 	/** Cantidad de nodos iguales (C4: "x N"). */
 	instances: number$1().int().positive().optional()
 });
+const Interfaces = array(object({
+	/** Nombre corto (`eth0`, `ens192`, `port1`). */
+	name: string().min(1).max(40),
+	/** Red o subred (un nodo de despliegue) a la que está conectada. */
+	network: Id,
+	/** IP de la interfaz en esa red. */
+	address: string().min(1).optional(),
+	/** Puerta de enlace por la que sale. Sin el campo, la interfaz solo ve su red (tráfico lateral). */
+	gateway: string().min(1).optional()
+}));
 /**
 * Nodo de despliegue: algo que ejecuta o aloja software (datacenter, nube, VPC, clúster,
 * namespace, servidor, VM…). Se anidan con `parent`.
@@ -5797,6 +5807,8 @@ const DeploymentNode = object({
 	node: NodeDetails,
 	technology: array(string()).optional(),
 	addresses: Addresses.optional(),
+	/** Interfaces de red: una por cada red a la que está conectado el equipo. */
+	interfaces: Interfaces.optional(),
 	/** ID del recurso en el proveedor (`vpc-0a1b…`, `i-0123…`, ARN). */
 	resource: string().optional(),
 	risk: Risk.optional()
@@ -5826,6 +5838,8 @@ const InfraNode = object({
 	infra: object({ type: InfraType }),
 	technology: array(string()).optional(),
 	addresses: Addresses.optional(),
+	/** Interfaces de red: una por cada red en la que tiene una pata (un firewall, un balanceador). */
+	interfaces: Interfaces.optional(),
 	resource: string().optional(),
 	risk: Risk.optional()
 });
@@ -8748,6 +8762,15 @@ function removeElement(model, id) {
 			patch: { groups: groups.length ? groups : null }
 		});
 	}
+	for (const el of Object.values(model.elements).sort((a, b) => a.id.localeCompare(b.id))) {
+		if (targetSet.has(el.id) || el.kind !== "node" && el.kind !== "infra" || !el.interfaces?.some((i) => targetSet.has(i.network))) continue;
+		const interfaces = el.interfaces.filter((i) => !targetSet.has(i.network));
+		steps.push({
+			type: "element.update",
+			id: el.id,
+			patch: { interfaces: interfaces.length ? interfaces : null }
+		});
+	}
 	let current = model;
 	const inverses = [];
 	for (const step of steps) {
@@ -9118,6 +9141,130 @@ function removeEntry(model, key, id, kind) {
 	};
 }
 //#endregion
+//#region packages/core/src/deployment/network.ts
+/**
+* Red de un despliegue: interfaces de los equipos y las cuentas con direcciones (IPv4 y CIDR) que
+* hacen falta para avisar cuando algo no cierra.
+*/
+/** Interfaces de red de un elemento (solo los nodos y la infraestructura las tienen). */
+function interfacesOf(el) {
+	return el && (el.kind === "node" || el.kind === "infra") ? el.interfaces ?? [] : [];
+}
+/** IPv4 como número, o null si el texto no es una (`10.20.10.5`; acepta el prefijo `/24` detrás). */
+function parseIpv4(text) {
+	const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?:\/\d{1,2})?$/.exec(text.trim());
+	if (!m) return null;
+	const parts = m.slice(1, 5).map(Number);
+	if (parts.some((p) => p > 255)) return null;
+	return parts[0] * 2 ** 24 + parts[1] * 2 ** 16 + parts[2] * 256 + parts[3];
+}
+/** Bloque CIDR IPv4 (`10.20.10.0/24`), o null si el texto no lo es. */
+function parseCidr(text) {
+	const m = /^([\d.]+)\/(\d{1,2})$/.exec(text.trim());
+	if (!m) return null;
+	const ip = parseIpv4(m[1]);
+	const bits = Number(m[2]);
+	if (ip === null || bits > 32) return null;
+	const size = 2 ** (32 - bits);
+	return {
+		base: Math.floor(ip / size) * size,
+		bits
+	};
+}
+function ipInCidr(ip, cidr) {
+	return ip >= cidr.base && ip < cidr.base + 2 ** (32 - cidr.bits);
+}
+/** Bloques CIDR que declara una red entre sus direcciones. */
+function networkCidrs(el) {
+	return (el && "addresses" in el ? el.addresses ?? [] : []).flatMap((a) => parseCidr(a) ?? []);
+}
+/** Nombre para la próxima interfaz: sigue la serie de las que ya hay (`eth0`, `eth1`… o `port1`, `port2`…). */
+function nextInterfaceName(interfaces) {
+	const taken = new Set(interfaces.map((i) => i.name));
+	const last = [...interfaces].reverse().find((i) => /\d+$/.test(i.name));
+	const prefix = last ? last.name.replace(/\d+$/, "") : "eth";
+	let n = last ? Number(/\d+$/.exec(last.name)[0]) + 1 : 0;
+	while (taken.has(`${prefix}${n}`)) n++;
+	return `${prefix}${n}`;
+}
+/** Avisos sobre las interfaces de red: redes que no existen, direcciones fuera de su red y rutas dudosas. */
+function interfaceDiagnostics(model) {
+	const out = [];
+	for (const el of sortedValues(model.elements)) {
+		const interfaces = interfacesOf(el);
+		if (!interfaces.length) continue;
+		const entity = {
+			type: "element",
+			id: el.id
+		};
+		const names = new Set();
+		const inside = new Set(descendantsOf(model, el.id));
+		for (const iface of interfaces) {
+			const label = `La interfaz ${iface.name} de "${el.name}"`;
+			if (names.has(iface.name)) out.push({
+				severity: "warning",
+				code: "interface-duplicate-name",
+				message: `"${el.name}" tiene dos interfaces llamadas ${iface.name}`,
+				entity
+			});
+			names.add(iface.name);
+			const network = model.elements[iface.network];
+			if (!network) {
+				out.push({
+					severity: "error",
+					code: "interface-missing-network",
+					message: `${label} está en la red "${iface.network}", que no existe`,
+					entity
+				});
+				continue;
+			}
+			if (network.kind !== "node" || network.id === el.id || inside.has(network.id)) {
+				const why = network.id === el.id ? "es el mismo equipo" : inside.has(network.id) ? "está dentro del equipo" : `es un ${network.kind}, no una red`;
+				out.push({
+					severity: "error",
+					code: "interface-invalid-network",
+					message: `${label} apunta a "${network.name}", que ${why}`,
+					entity
+				});
+				continue;
+			}
+			if (el.environments && network.environments && !el.environments.some((e) => network.environments.includes(e))) out.push({
+				severity: "warning",
+				code: "interface-environment-mismatch",
+				message: `${label} está en "${network.name}", que no existe en sus ambientes`,
+				entity
+			});
+			const cidrs = networkCidrs(network);
+			if (!cidrs.length) continue;
+			const outside = (text) => {
+				const ip = text ? parseIpv4(text) : null;
+				return ip !== null && !cidrs.some((c) => ipInCidr(ip, c));
+			};
+			const block = network.addresses.filter((a) => parseCidr(a)).join(", ");
+			if (outside(iface.address)) out.push({
+				severity: "warning",
+				code: "interface-address-outside",
+				message: `${label} tiene la IP ${iface.address}, fuera de "${network.name}" (${block})`,
+				entity
+			});
+			if (outside(iface.gateway)) out.push({
+				severity: "warning",
+				code: "interface-gateway-outside",
+				message: `${label} sale por ${iface.gateway}, que no es de "${network.name}" (${block})`,
+				entity
+			});
+		}
+		const routed = interfaces.filter((i) => i.gateway);
+		if (routed.length > 1) out.push({
+			severity: "warning",
+			code: "interface-multiple-gateways",
+			message: `"${el.name}" tiene puerta de enlace en ${routed.length} interfaces (${routed.map((i) => i.name).join(", ")}): el tráfico puede salir por una y volver por otra`,
+			entity
+		});
+	}
+	return out;
+}
+//#endregion
 //#region packages/core/src/rules/index.ts
 /**
 * ¿Se puede ubicar este elemento en este lienzo? Devuelve el motivo si no. Un lienzo C4 acepta
@@ -9229,6 +9376,7 @@ function validateModel(model) {
 			entity
 		});
 	}
+	out.push(...interfaceDiagnostics(model));
 	const pairs = new Map();
 	for (const rel of sortedValues(model.relations)) {
 		const entity = {
@@ -11019,6 +11167,7 @@ function demoModel(id = "banca-digital") {
 		},
 		...finops(),
 		...deployment(),
+		...datacenterNetwork(),
 		...flowsAndComments()
 	];
 	return applyOps(emptyModel(id, "Banca digital (demo)"), ops).model;
@@ -11456,6 +11605,212 @@ function deployment() {
 						y: 520
 					}
 				}
+			}
+		}
+	];
+}
+/**
+* Red del datacenter: una sonda de monitoreo con una interfaz en cada VLAN. Solo la de gestión
+* tiene puerta de enlace (sale por el firewall perimetral); por las otras dos ve su red y nada más.
+*/
+function datacenterNetwork() {
+	const el = (element) => ({
+		type: "element.add",
+		element
+	});
+	const rel = (relation) => ({
+		type: "relation.add",
+		relation
+	});
+	const vlan = (id, name, cidr) => el({
+		id,
+		kind: "node",
+		name,
+		parent: "dc-central",
+		node: {
+			type: "subnet",
+			provider: "onprem"
+		},
+		addresses: [cidr]
+	});
+	return [
+		vlan("vlan-gestion", "VLAN de gestión", "10.50.10.0/24"),
+		vlan("vlan-cajeros", "VLAN de cajeros", "10.50.20.0/24"),
+		vlan("vlan-sucursales", "VLAN de sucursales", "10.50.30.0/24"),
+		el({
+			id: "sonda-monitoreo",
+			kind: "node",
+			name: "Sonda de monitoreo",
+			parent: "dc-central",
+			description: "Appliance virtual que mide la red de cajeros y de sucursales.",
+			node: {
+				type: "vm",
+				provider: "onprem",
+				size: "4 vCPU · 8 GB"
+			},
+			interfaces: [
+				{
+					name: "eth0",
+					network: "vlan-gestion",
+					address: "10.50.10.5",
+					gateway: "10.50.10.1"
+				},
+				{
+					name: "eth1",
+					network: "vlan-cajeros",
+					address: "10.50.20.5"
+				},
+				{
+					name: "eth2",
+					network: "vlan-sucursales",
+					address: "10.50.30.5"
+				}
+			]
+		}),
+		el({
+			id: "fw-perimetral",
+			kind: "infra",
+			name: "Firewall perimetral",
+			parent: "vlan-gestion",
+			infra: { type: "firewall" },
+			addresses: ["10.50.10.1"]
+		}),
+		el({
+			id: "consola-monitoreo",
+			kind: "infra",
+			name: "Consola de monitoreo",
+			parent: "vlan-gestion",
+			infra: { type: "other" },
+			addresses: ["10.50.10.20"]
+		}),
+		el({
+			id: "cajeros",
+			kind: "node",
+			name: "Cajeros automáticos",
+			parent: "vlan-cajeros",
+			node: {
+				type: "device",
+				instances: 40
+			}
+		}),
+		el({
+			id: "enlace-sucursales",
+			kind: "infra",
+			name: "Enlace con sucursales",
+			parent: "vlan-sucursales",
+			infra: { type: "link" },
+			addresses: ["10.50.30.20"]
+		}),
+		rel({
+			id: "operador--fw-perimetral",
+			from: "operador",
+			to: "fw-perimetral",
+			label: "Administra la sonda",
+			protocols: [{
+				id: "https",
+				ports: [8443]
+			}]
+		}),
+		rel({
+			id: "fw-perimetral--sonda-monitoreo",
+			from: "fw-perimetral",
+			to: "sonda-monitoreo",
+			label: "Deja pasar",
+			protocols: [{
+				id: "https",
+				ports: [8443]
+			}]
+		}),
+		rel({
+			id: "sonda-monitoreo--consola-monitoreo",
+			from: "sonda-monitoreo",
+			to: "consola-monitoreo",
+			label: "Envía métricas",
+			protocols: [{
+				id: "https",
+				ports: [443]
+			}]
+		}),
+		rel({
+			id: "sonda-monitoreo--cajeros",
+			from: "sonda-monitoreo",
+			to: "cajeros",
+			label: "Consulta el estado",
+			protocols: [{
+				id: "snmp",
+				ports: [161]
+			}]
+		}),
+		rel({
+			id: "sonda-monitoreo--enlace-sucursales",
+			from: "sonda-monitoreo",
+			to: "enlace-sucursales",
+			label: "Mide el enlace",
+			protocols: ["icmp"]
+		}),
+		{
+			type: "view.add",
+			view: {
+				id: "datacenter-red-prod",
+				name: "Datacenter · Red de monitoreo",
+				level: "deployment",
+				environment: "prod",
+				description: "Las redes del datacenter y la sonda que las mide, con una interfaz en cada una.",
+				nodes: {
+					operador: {
+						x: -360,
+						y: 150
+					},
+					"dc-central": {
+						x: 0,
+						y: 0,
+						w: 1240,
+						h: 830
+					},
+					"vlan-gestion": {
+						x: 40,
+						y: 80,
+						w: 1160,
+						h: 190
+					},
+					"fw-perimetral": {
+						x: 80,
+						y: 150
+					},
+					"consola-monitoreo": {
+						x: 940,
+						y: 150
+					},
+					"sonda-monitoreo": {
+						x: 500,
+						y: 350,
+						w: 240,
+						h: 140
+					},
+					"vlan-cajeros": {
+						x: 40,
+						y: 560,
+						w: 540,
+						h: 230
+					},
+					cajeros: {
+						x: 80,
+						y: 626,
+						w: 240,
+						h: 140
+					},
+					"vlan-sucursales": {
+						x: 660,
+						y: 560,
+						w: 540,
+						h: 230
+					},
+					"enlace-sucursales": {
+						x: 940,
+						y: 650
+					}
+				},
+				edges: { "operador--core-bancario": { hidden: true } }
 			}
 		}
 	];
@@ -19712,8 +20067,8 @@ attachments/                 # adjuntos que Aegon conserva tal cual
 | \`store\` | 1–3 | system o container | \`store: { engine, type, version, managed }\` (\`engine: other\` + \`customEngine\`), \`risk\` |
 | \`bus\` | 1–3 | system | \`bus: { broker, type, topics }\` (kafka, rabbitmq, sqs…; \`broker: other\` + \`customBroker\`), \`risk\` |
 | \`group\` | 1–3 | group | \`group: { provider: aws\\|gcp\\|azure\\|onprem\\|network\\|platform\\|other, region, account, cidr }\` |
-| \`node\` | despliegue | node | \`node: { type, provider, region, account, size, instances }\`, \`technology\`, \`addresses\`, \`resource\` |
-| \`infra\` | despliegue | node | \`infra: { type }\` (firewall, load-balancer, dns, gateway, ingress, egress, nat, vpn, link, security-group, waf, cdn, proxy, router, other), \`technology\`, \`addresses\`, \`resource\` |
+| \`node\` | despliegue | node | \`node: { type, provider, region, account, size, instances }\`, \`technology\`, \`addresses\`, \`interfaces\`, \`resource\` |
+| \`infra\` | despliegue | node | \`infra: { type }\` (firewall, load-balancer, dns, gateway, ingress, egress, nat, vpn, link, security-group, waf, cdn, proxy, router, other), \`technology\`, \`addresses\`, \`interfaces\`, \`resource\` |
 | \`instance\` | despliegue | node | \`instance: { of, replicas }\` (\`of\`: el container, store, bus o system que despliega), \`addresses\`, \`resource\` |
 
 Campos comunes: \`name\`, \`description\` (corta), \`docs\` (Markdown), \`groups\` (IDs de grupos),
@@ -19767,6 +20122,10 @@ Dónde y cómo corre el software en cada ambiente (C4 deployment):
   sus instancias, salvo que el lienzo ya muestre un camino de red explícito entre ellas.
 - \`addresses\`: IPs, CIDRs, hostnames o URLs (\`10.20.30.85\`, \`banca-qa.apps.ocp.example:8080\`).
   \`resource\`: ID del recurso en el proveedor (\`vpc-0a1b…\`, \`i-0123…\`, un ARN).
+- \`interfaces\` (en \`node\` e \`infra\`): un equipo que está en varias redes lleva una interfaz por red,
+  \`{ name: eth1, network: <nodo red o subred>, address, gateway }\`. \`gateway\` va solo en la interfaz
+  por la que sale; sin él, esa interfaz solo ve su red. No la modeles como un elemento aparte unido
+  por una relación: el lienzo dibuja el puerto sobre el marco de la red y un cable hasta el equipo.
 - \`environments\` dice en qué ambientes existe cada nodo, infraestructura o instancia (sin el campo:
   en todos, por ejemplo un datacenter compartido). Una instancia suele ser de un solo ambiente
   (\`web-app-qa\`).
@@ -19893,6 +20252,7 @@ const ORDER = {
 		"infra",
 		"instance",
 		"addresses",
+		"interfaces",
 		"resource",
 		"owner",
 		"tags",
@@ -19968,6 +20328,12 @@ const ORDER = {
 		"instances"
 	],
 	instance: ["of", "replicas"],
+	interface: [
+		"name",
+		"network",
+		"address",
+		"gateway"
+	],
 	layout: [
 		"x",
 		"y",
@@ -20060,6 +20426,7 @@ function canonicalElement(el, environments = []) {
 	if ("group" in el && el.group) value.group = ordered(el.group, ORDER.group);
 	if ("node" in el && el.node) value.node = ordered(el.node, ORDER.node);
 	if ("instance" in el && el.instance) value.instance = ordered(el.instance, ORDER.instance);
+	if ("interfaces" in el && el.interfaces) value.interfaces = el.interfaces.map((i) => ordered(i, ORDER.interface));
 	if (el.links) value.links = el.links.map((l) => ordered(l, ORDER.link));
 	if (el.properties) value.properties = orderedRecord(el.properties, (v) => v);
 	if (el.finops) {
@@ -109657,6 +110024,22 @@ function planAddElement(model, input) {
 			if (input.resource) fields.resource = input.resource;
 		} else warnings.push("\"addresses\" y \"resource\" solo aplican a elementos de despliegue (node, infra, instance): se ignoran");
 	}
+	if (input.interfaces?.length) {
+		if (kind === "node" || kind === "infra") {
+			const interfaces = [];
+			for (const i of input.interfaces) {
+				const network = resolveRef(elements, i.network, "red");
+				if (network.kind !== "node") throw new WorkspaceError("invalid-field", `Una interfaz se conecta a una red (un nodo de despliegue); "${network.name}" es un ${network.kind}`);
+				interfaces.push({
+					name: i.name?.trim() || nextInterfaceName(interfaces),
+					network: network.id,
+					...i.address ? { address: i.address } : {},
+					...i.gateway ? { gateway: i.gateway } : {}
+				});
+			}
+			fields.interfaces = interfaces;
+		} else warnings.push("\"interfaces\" solo aplica a un nodo o a infraestructura (node, infra): se ignoran");
+	}
 	const view = input.view ? resolveRef(sortedValues(model.views), input.view, "lienzo") : void 0;
 	const created = createElementOp(model, {
 		kind,
@@ -109664,6 +110047,10 @@ function planAddElement(model, input) {
 		fields,
 		view: view?.id
 	});
+	const draft = applyOp(model, created.op).model;
+	if (fields.interfaces) {
+		for (const d of interfaceDiagnostics(draft)) if (d.entity?.id === created.id) warnings.push(d.message);
+	}
 	if (!view) {
 		const element = created.op.element;
 		return {
@@ -109673,7 +110060,6 @@ function planAddElement(model, input) {
 			warnings
 		};
 	}
-	const draft = applyOp(model, created.op).model;
 	const element = draft.elements[created.id];
 	const problem = placementProblem(draft, view, element);
 	if (problem) throw new WorkspaceError("invalid-placement", `${problem} ("${element.name}" en "${view.name}")`);
@@ -110302,6 +110688,17 @@ function oneOf(v, allowed, name) {
 	if (!allowed.includes(v)) throw new UsageError(`--${name} inválido "${v}": usá ${allowed.join(", ")}`);
 	return v;
 }
+/** `eth0:vlan-gestion:10.50.10.5:10.50.10.1` → la interfaz (IP y puerta de enlace son opcionales). */
+function parseInterface(text) {
+	const [name, network, address, gateway, ...rest] = text.split(":").map((s) => s.trim());
+	if (!name || !network || rest.length) throw new UsageError(`--interface inválida "${text}": usá nombre:red[:ip[:gateway]]`);
+	return {
+		name,
+		network,
+		...address ? { address } : {},
+		...gateway ? { gateway } : {}
+	};
+}
 async function openWorkspace(io, values) {
 	const dir = str(values.workspace);
 	return Workspace.open(resolve(io.cwd, dir ?? "."), { searchUp: !dir });
@@ -110395,6 +110792,8 @@ Despliegue:
   --of <id>                Instancia: el container, store, bus o system que despliega (el nombre es opcional)
   --replicas <n>           Instancia: réplicas
   --addresses <a,b>        IPs, CIDRs, hosts o URLs
+  --interface <n:red[:ip[:gw]]>  Nodo o infraestructura: interfaz en otra red (repetible).
+                           eth0:vlan-gestion:10.50.10.5:10.50.10.1 (sin gateway, solo ve su red)
   --resource <id>          ID del recurso en el proveedor (vpc-…, i-…, ARN)
   --env <a,b>              Ambientes donde existe
   --external               Elemento externo (fuera de la organización)
@@ -110431,6 +110830,10 @@ Despliegue:
 			of: { type: "string" },
 			replicas: { type: "string" },
 			addresses: { type: "string" },
+			interface: {
+				type: "string",
+				multiple: true
+			},
 			resource: { type: "string" },
 			env: { type: "string" },
 			external: { type: "boolean" },
@@ -110475,6 +110878,7 @@ Despliegue:
 				of: str(v.of),
 				replicas: num(v.replicas, "replicas"),
 				addresses: list(v.addresses),
+				interfaces: Array.isArray(v.interface) ? v.interface.map(parseInterface) : void 0,
 				resource: str(v.resource),
 				environments: list(v.env),
 				external: !!v.external,

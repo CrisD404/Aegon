@@ -256,6 +256,19 @@ export function copyDeploymentOp(model: Model, viewId: Id, toEnv: Id): { op: Op;
     }
   }
 
+  // Las interfaces siguen a sus redes: a la copia si la red se copió, a la misma si se comparte. La
+  // IP y la puerta de enlace son de cada ambiente, así que no pasan.
+  for (let i = 0; i < ops.length; i++) {
+    const op = ops[i]!;
+    if (op.type !== 'element.add' || (op.element.kind !== 'node' && op.element.kind !== 'infra') || !op.element.interfaces) continue;
+    const interfaces = op.element.interfaces.flatMap((iface) => {
+      const network = mapping.get(iface.network) ?? (view.nodes[iface.network] ? undefined : model.elements[iface.network] && inEnvironment(model.elements[iface.network]!, toEnv) ? iface.network : undefined);
+      return network ? [{ name: iface.name, network }] : [];
+    });
+    const { interfaces: _interfaces, ...rest } = op.element;
+    ops[i] = { type: 'element.add', element: (interfaces.length ? { ...rest, interfaces } : rest) as Element };
+  }
+
   // Los tramos de red entre lo copiado (y hacia lo compartido).
   const relTaken = new Set(Object.keys(model.relations));
   const pairs = new Set<string>();

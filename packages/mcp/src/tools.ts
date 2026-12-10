@@ -555,6 +555,10 @@ export function registerTools(server: McpServer, session: Session): void {
         of: z.string().optional().describe('Solo instance: el container, store, bus o system que despliega (ID o nombre)'),
         replicas: z.number().int().positive().optional().describe('Solo instance: réplicas'),
         addresses: z.array(z.string()).optional().describe('node/infra/instance: IPs, CIDRs, hostnames o URLs'),
+        interfaces: z
+          .array(z.object({ name: z.string().optional(), network: z.string().min(1), address: z.string().optional(), gateway: z.string().optional() }))
+          .optional()
+          .describe('node/infra: interfaces de red, una por cada red a la que está conectado además de la que lo contiene. `network`: ID o nombre de un nodo red/subred; `gateway` solo en la interfaz por la que sale (sin él, esa interfaz solo ve su red). Sin `name` sigue la serie eth0, eth1…'),
         resource: z.string().optional().describe('node/infra/instance: ID del recurso en el proveedor (vpc-…, sg-…, i-…, ARN)'),
         environments: z.array(z.string()).optional().describe('Ambientes donde existe (IDs del workspace). Sin el campo: en todos'),
         external: z.boolean().optional().describe('Elemento externo a la organización'),

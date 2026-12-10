@@ -247,6 +247,42 @@ nodes:
   web-monitoreo-qa: { x: 2740, y: 436 }
 ```
 
+**Equipos en varias redes.** Un elemento tiene un solo `parent`, pero una VM, un servidor o un
+firewall puede estar conectado a varias redes. Cada conexión es una entrada de `interfaces` (en
+`node` e `infra`):
+
+```yaml
+# model/elements/sonda-monitoreo.yaml
+id: sonda-monitoreo
+kind: node
+name: Sonda de monitoreo
+parent: dc-central
+node:
+  type: vm
+interfaces:
+  - name: eth0
+    network: vlan-gestion
+    address: 10.50.10.5
+    gateway: 10.50.10.1
+  - name: eth1
+    network: vlan-cajeros
+    address: 10.50.20.5
+```
+
+- `name` es el de la interfaz (`eth0`, `ens192`, `port1`) y `network`, el nodo red o subred al que
+  está conectada. `address` es su IP en esa red.
+- `gateway` va solo en la interfaz por la que el equipo sale a otras redes. Sin él, esa interfaz
+  solo ve su red (tráfico lateral).
+- En el lienzo cada interfaz es un **puerto**: una píldora con su nombre y su IP enchufada al borde
+  del marco de la red, del lado del equipo, y un cable fino hasta él. No es una relación: no lleva
+  punta ni protocolo. Si el equipo ya está dentro de esa red, o la red no está en el lienzo, el
+  puerto va sobre el borde del propio equipo.
+- Una flecha hacia el equipo termina en el puerto de la red que comparte con el otro extremo; si
+  no comparten ninguna, en el de la interfaz que tiene `gateway`. Cuando no hay una sola
+  respuesta, llega al equipo.
+- Al eliminar una red, las interfaces que estaban en ella se quitan. Al copiar un despliegue a otro
+  ambiente, las interfaces siguen a la copia de su red, sin IP ni puerta de enlace.
+
 **Relaciones en el despliegue.** Las relaciones entre contenedores no se repiten: Aegon las
 proyecta solas sobre las instancias del lienzo. Si el lienzo ya muestra un **camino de red**
 explícito entre dos instancias (actor → firewall → balanceador → instancia), la proyección se
@@ -287,6 +323,9 @@ nivel, el ambiente y el sistema.
     componente en un lienzo de contexto). Apagado por defecto.
   - Containers o componentes sin padre, e instancias fuera de un nodo.
   - Elementos que valen en ambientes donde su nodo no existe.
+  - Interfaces de red: una IP o una puerta de enlace fuera del CIDR de su red, más de una interfaz
+    con puerta de enlace, dos con el mismo nombre, o una red que no existe en los ambientes del
+    equipo. Una interfaz en una red que no existe o que no es un nodo es un error.
   - Elementos que no están en ningún lienzo.
 - `aegon lint` y `analyze` suman:
   - Tráfico sin cifrar (HTTP o puerto 80).

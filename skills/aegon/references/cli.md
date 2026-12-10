@@ -51,6 +51,7 @@ Agrega un elemento y responde con su ID. `kind`: `actor`, `system`, `container`,
 | `--infra-type <tipo>` | Tipo de un `infra` |
 | `--of <id>` · `--replicas <n>` | Qué despliega una `instance` (con `--of` el nombre es opcional) |
 | `--addresses <a,b>` · `--resource <id>` | Direcciones e ID de recurso (`node`, `infra`, `instance`) |
+| `--interface <n:red[:ip[:gw]]>` | Interfaz de red de un `node` o `infra` en otra red (repetible): `eth0:vlan-gestion:10.50.10.5:10.50.10.1` |
 | `--env <a,b>` | Ambientes donde existe |
 | `--external` | Fuera de la organización (`scope: external`) |
 | `--status <estado>` · `--risk <riesgo>` | `planned` (nuevo), `live`, `changing` (se modifica), `deprecated` (se da de baja), `retired` · `low`, `medium`, `high`, `critical` |

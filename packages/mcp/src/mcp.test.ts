@@ -285,6 +285,17 @@ describe('despliegue', () => {
     expect(ingress.element).toMatchObject({ kind: 'infra', infra: { type: 'ingress' }, addresses: ['app.example.com:443'] });
     expect((await mcp.call('add_element', { kind: 'container', name: 'X', addresses: ['1.2.3.4'] })).json.warnings.join(' ')).toContain('addresses');
 
+    // Un equipo en dos redes: una interfaz por red; la red se puede nombrar y el nombre sigue la serie.
+    await mcp.call('add_element', { kind: 'node', name: 'VLAN gestión', nodeType: 'subnet', parent: 'datacenter', addresses: ['10.50.10.0/24'], view: D });
+    const probe = (await mcp.call('add_element', { kind: 'node', name: 'Sonda', nodeType: 'vm', parent: 'datacenter', view: D, interfaces: [{ network: 'VLAN gestión', address: '10.50.10.5', gateway: '10.50.10.1' }, { name: 'mgmt', network: 'ocp' }] })).json;
+    expect(probe.element.interfaces).toEqual([{ name: 'eth0', network: 'vlan-gestion', address: '10.50.10.5', gateway: '10.50.10.1' }, { name: 'mgmt', network: 'ocp' }]);
+    expect(probe.warnings ?? []).toEqual([]);
+    const moved = (await mcp.call('update_element', { id: 'sonda', patch: { interfaces: [{ name: 'eth0', network: 'vlan-gestion', address: '10.50.99.5' }] } })).json;
+    expect(moved.element.interfaces).toHaveLength(1);
+    expect((await mcp.call('validate')).json.diagnostics.map((d: { code: string }) => d.code)).toContain('interface-address-outside');
+    await mcp.call('update_element', { id: 'sonda', patch: { interfaces: [{ name: 'eth0', network: 'vlan-gestion', address: '10.50.10.5' }] } });
+    expect((await mcp.call('add_element', { kind: 'node', name: 'Suelta', interfaces: [{ network: 'no-existe' }] })).isError).toBe(true);
+
     await mcp.call('place', { view: D, elements: ['customer'] });
     const rel = (await mcp.call('connect', { from: 'customer', to: 'ingress', protocols: ['HTTPS'], ports: [443] })).json;
     expect(rel.relation).toMatchObject({ protocols: ['https'], ports: [443] });

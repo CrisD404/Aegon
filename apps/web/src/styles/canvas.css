@@ -2020,3 +2020,83 @@ button.c4-node__drill:hover {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-soft);
 }
+
+/* Interfaces de red ------------------------------------------------------------------------------ */
+
+/*
+ * Un puerto es la interfaz de un equipo en una red: una píldora enchufada al borde del marco de la
+ * red (o sobre el propio equipo, si ya vive en ella) y un cable fino hasta el equipo. No es una
+ * relación: no lleva punta ni etiqueta.
+ */
+.c4-cables {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.c4-cable {
+  fill: none;
+  stroke: color-mix(in srgb, var(--edge-network) 60%, var(--edge));
+  stroke-width: 1.25;
+  stroke-linecap: round;
+}
+
+.c4-cable__end {
+  fill: color-mix(in srgb, var(--edge-network) 60%, var(--edge));
+  stroke: none;
+}
+
+.c4-cables g[data-selected] .c4-cable {
+  stroke: var(--accent);
+}
+
+.c4-cables g[data-selected] .c4-cable__end {
+  fill: var(--accent);
+}
+
+.c4-port {
+  position: absolute;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9px;
+  border: 1px solid color-mix(in srgb, var(--edge-network) 45%, var(--line-strong));
+  background: var(--node-bg);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  line-height: 16px;
+  color: var(--fg-muted);
+  white-space: pre;
+  overflow: hidden;
+  pointer-events: all;
+  cursor: pointer;
+  transition: border-color var(--dur-2) var(--ease-out);
+}
+
+.c4-port b {
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.c4-port__net {
+  color: var(--fg-subtle);
+}
+
+.c4-port__gw {
+  color: var(--edge-network);
+}
+
+.c4-port:hover,
+.c4-port[data-selected] {
+  border-color: var(--accent);
+}
+
+/* De lejos el texto no se lee: quedan los cables. */
+.react-flow[data-lod='far'] .c4-port {
+  display: none;
+}

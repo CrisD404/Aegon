@@ -94,6 +94,11 @@ Un lienzo, varios niveles (ver [`docs/format.md`](docs/format.md#lienzos)):
   superior lo indica.
 - **Despliegue a la vista:** la pestaña Lienzos tiene su botón **Despliegue** y el workspace de
   ejemplo trae el despliegue de producción de Home Banking.
+- **Equipos en varias redes:** un servidor, una VM o un firewall lleva una interfaz por cada red a
+  la que está conectado (`interfaces`), con su IP y, en la que sale, su puerta de enlace. En el
+  lienzo cada una es un puerto enchufado al borde de su red, unido al equipo por un cable, y las
+  flechas llegan al puerto por el que pasa el tráfico. El ejemplo trae la red de monitoreo de un
+  datacenter con una sonda en tres VLAN.
 
 Flujos y comentarios (ver [`docs/format.md`](docs/format.md#flujos)):
 

@@ -18,6 +18,7 @@ import { useWorkspace } from '../../store/workspace.ts';
 import { reconnect } from '../../lib/actions.ts';
 import type { RelationFlowEdge } from '../derive.ts';
 import { useLod } from '../lod.ts';
+import { usePortRect } from '../ports.ts';
 import {
   CURVATURE,
   edgeEnds,
@@ -168,14 +169,20 @@ function RelationEdgeImpl({ id, source, target, data, selected }: EdgeProps<Rela
   const [draftEnd, setDraftEnd] = useState<{ which: End; anchor?: EdgeAnchor; node?: string } | null>(null);
   // Etiqueta que se está arrastrando por el trazo: a qué altura va (y la de la vuelta, si van separadas).
   const [placing, setPlacing] = useState<{ main?: number; back?: number } | null>(null);
+  // Puerto de red en el que termina cada punta, si pasa por la interfaz de un equipo.
+  const fromPort = usePortRect(data?.fromPort);
+  const toPort = usePortRect(data?.toPort);
   if (!s || !t || !data) return null;
 
   // Mientras la punta está sobre otro nodo, la flecha ya se dibuja hasta ese.
   const hovered = draftEnd?.node ? rf.getInternalNode(draftEnd.node) : undefined;
-  const sr = rectOf(draftEnd?.which === 'from' && hovered ? hovered : s);
-  const tr = rectOf(draftEnd?.which === 'to' && hovered ? hovered : t);
+  const sNode = rectOf(draftEnd?.which === 'from' && hovered ? hovered : s);
+  const tNode = rectOf(draftEnd?.which === 'to' && hovered ? hovered : t);
+  const sr = draftEnd?.which === 'from' && hovered ? sNode : (fromPort ?? sNode);
+  const tr = draftEnd?.which === 'to' && hovered ? tNode : (toPort ?? tNode);
   const stored: Pt[] = data.points ? [...data.points] : [];
-  const shift = stored.length && data.placedAt ? followShift(data.placedAt, sr, tr) : null;
+  // El recorrido a mano sigue a los nodos (un puerto se corre solo cuando cambia de lado).
+  const shift = stored.length && data.placedAt ? followShift(data.placedAt, sNode, tNode) : null;
   // Yendo a otro nodo, el recorrido a mano no cuenta: era para el destino anterior.
   const points: Pt[] = draftEnd?.node ? [] : (draft ?? (shift ? stored.map((p) => ({ x: p.x + shift.x, y: p.y + shift.y })) : stored));
   const fromAt = draftEnd?.which === 'from' ? draftEnd.anchor : data.fromAt;
