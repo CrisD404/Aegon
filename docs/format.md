@@ -50,8 +50,8 @@ desde los esquemas zod de `@aegon/core`).
 | `instance` | despliegue | `node` | `instance: { of, replicas }`, `addresses`, `resource` |
 
 Campos comunes: `name`, `description`, `docs` (Markdown), `groups`, `scope` (`internal` por
-defecto, `external`), `status`, `pending`, `threats`, `controls`, `tags`, `owner`, `links`,
-`properties`, `extensions`. `risk` aplica a todo menos actores y grupos; `zone`, a nodos y grupos.
+defecto, `external`), `status`, `pending`, `tags`, `owner`, `links`, `properties`, `extensions`.
+`risk` aplica a todo menos actores y grupos; `zone`, a nodos y grupos.
 
 **Datos pendientes.** `pending` es la lista de datos que todavía no están definidos, cada uno en una
 frase: `pending: [ VLAN ID por confirmar, Dueño de la red ]`. Lo llevan los elementos, las
@@ -61,35 +61,9 @@ etiqueta de la flecha), la exportación lo explica en la leyenda, y el panel Sal
 `analyze` listan todos los pendientes del modelo. No es un aviso ni un error: al definir el dato,
 se quita el texto.
 
-**Trazabilidad con un modelado de amenazas.** Para leer el diagrama contra un modelado de amenazas,
-los elementos y las relaciones registran las amenazas que les caen y los controles que aplican:
-
-```yaml
-# model/elements/sonda-monitoreo.yaml
-threats:                     # amenazas que caen sobre este elemento
-  - id: T-07
-    title: Movimiento lateral entre redes a través de la sonda
-    severity: high           # low | medium | high | critical (opcional)
-    controls: [ C-02, C-05 ] # los controles que la mitigan, por ID
-controls:                    # controles que se aplican acá
-  - id: C-02
-    title: Sin ruteo entre interfaces
-```
-
-- `threats` y `controls` van en cualquier elemento y en cualquier relación. Un control se declara
-  donde se aplica y la amenaza lo nombra por su ID, esté donde esté: los IDs de los controles valen
-  para todo el modelo, y el mismo control puede aplicarse en varios lugares.
-- `zone` (en `node` y `group`) es la zona de confianza de una red, una subred o un grupo:
-  `zone: Restringida`. Se ve en el título del marco.
-- Los identificadores de un flujo (`refs`) están en [Relaciones](#relaciones).
-
-El lienzo muestra un escudo con la cantidad de amenazas (en la tarjeta, en el título del marco o en
-la etiqueta de la flecha): rojo si una amenaza alta o crítica no tiene ningún control, y verde, con
-la cantidad de controles, donde solo se aplican controles. El detalle se lee y se edita en el
-inspector (Seguridad en un elemento, Trazabilidad en una relación) y la exportación explica las
-marcas en la leyenda. `aegon lint` y `analyze` listan todas las amenazas, con dónde cae cada una y
-sus controles. No reemplaza al documento de modelado de amenazas: es el índice que lo une con el
-diagrama.
+**Zona de confianza.** `zone` (en `node` y `group`) es la zona de confianza de una red, una subred
+o un grupo: `zone: Restringida`. Se ve en el título del marco y la exportación la explica en la
+leyenda.
 
 `status` dice qué pasa con el elemento (o la relación) y es lo que el lienzo pinta como nuevo o
 modificado:
@@ -177,25 +151,6 @@ protocols: [ jdbc ]
 
   La flecha muestra un renglón por cada uno (`[DNS :53]`, `[LDAP :389, :636]`) y los que no tienen
   puerto van juntos (`[REST/JSON, HTTPS]`).
-- **Identificadores visibles (`refs`).** Los IDs con los que el flujo se conoce fuera del diagrama:
-  el del flujo en el modelado de amenazas, la regla del firewall, el ticket del cambio. Van en la
-  relación o, si son de un solo protocolo, en ese protocolo:
-
-  ```yaml
-  from: equipo-redes
-  to: fw-perimetral
-  refs: [ F-01 ]
-  label: Administra la sonda
-  protocols:
-    - id: https
-      ports: [ 8443 ]
-      refs: [ FW-0142 ]    # la regla que abre este puerto
-  ```
-
-  La flecha los muestra como chips delante de la etiqueta (`F-01`) y al lado del renglón de su
-  protocolo (`[HTTPS :8443] FW-0142`); los formatos de texto, como `F-01: Administra la sonda` y
-  `HTTPS :8443 (FW-0142)`. Cada uno es un texto corto (hasta 40 caracteres), sin formato fijo. Una
-  relación también lleva `threats` y `controls`, como un elemento.
 - En una relación bidireccional, `protocols` y `label` son los de la **ida** (de `from` hacia `to`) y
   el bloque `back` lleva los de la **vuelta** (de `to` hacia `from`), con los puertos por los que
   escucha `from`:
@@ -465,13 +420,10 @@ nivel, el ambiente y el sistema.
     Un equipo con una interfaz en la red del otro extremo le habla por esa interfaz: es tráfico
     de esa red, no tránsito desde la red de la que cuelga, y no se avisa.
   - Una nota anclada a un elemento que su lienzo no ubica (`note-anchor-missing`).
-  - Amenazas: una que nombra un control que nadie declara (`threat-control-missing`) y una alta o
-    crítica sin ningún control (`threat-uncontrolled`).
   - Elementos que no están en ningún lienzo.
 - `aegon lint` y `analyze` suman:
   - Los datos pendientes (`pending`) de elementos, interfaces y relaciones, en una lista aparte.
     No cuentan como avisos.
-  - Las amenazas del modelo (`threats`), con dónde cae cada una y sus controles, en otra lista.
   - Tráfico sin cifrar (HTTP o puerto 80).
   - Contenedores sin instancia en un ambiente que tiene lienzo de despliegue.
   - Réplica única: algo propio de riesgo alto o crítico que en producción corre con una sola

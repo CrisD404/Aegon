@@ -524,14 +524,13 @@ type WithPolicy = WithProtocols & { policy?: Policy; when?: string };
 
 /**
  * Un protocolo de una relación con sus puertos de destino. Sin `id`: puertos que no tienen
- * protocolo. `policy`, `when` y `refs` solo cuando el protocolo declara los suyos.
+ * protocolo. `policy` y `when` solo cuando el protocolo declara los suyos.
  */
 export interface RelationChannel {
   id?: string;
   ports: number[];
   policy?: Policy;
   when?: string;
-  refs?: string[];
 }
 
 /** IDs de los protocolos de una relación, sin sus puertos. */
@@ -548,9 +547,7 @@ export function protocolIds(rel: Pick<WithProtocols, 'protocols'>): string[] {
 export function relationChannels(rel: WithProtocols): RelationChannel[] {
   const entries = rel.protocols ?? [];
   const channels: RelationChannel[] = entries.map((p) =>
-    typeof p === 'string'
-      ? { id: p, ports: [] }
-      : { id: p.id, ports: [...(p.ports ?? [])], ...(p.policy ? { policy: p.policy } : {}), ...(p.when ? { when: p.when } : {}), ...(p.refs?.length ? { refs: [...p.refs] } : {}) },
+    typeof p === 'string' ? { id: p, ports: [] } : { id: p.id, ports: [...(p.ports ?? [])], ...(p.policy ? { policy: p.policy } : {}), ...(p.when ? { when: p.when } : {}) },
   );
   const plain = channels.filter((_, i) => typeof entries[i] === 'string');
   let loose = [...new Set(rel.ports ?? [])];
@@ -575,8 +572,8 @@ export function channelFields(channels: readonly RelationChannel[]): { protocols
   for (const c of channels) {
     const unique = [...new Set(c.ports)];
     if (!c.id) ports.push(...unique);
-    else if (!unique.length && !c.policy && !c.when && !c.refs?.length) protocols.push(c.id);
-    else protocols.push({ id: c.id, ...(unique.length ? { ports: unique } : {}), ...(c.policy ? { policy: c.policy } : {}), ...(c.when ? { when: c.when } : {}), ...(c.refs?.length ? { refs: [...new Set(c.refs)] } : {}) });
+    else if (!unique.length && !c.policy && !c.when) protocols.push(c.id);
+    else protocols.push({ id: c.id, ...(unique.length ? { ports: unique } : {}), ...(c.policy ? { policy: c.policy } : {}), ...(c.when ? { when: c.when } : {}) });
   }
   return { protocols: protocols.length ? protocols : null, ports: ports.length ? [...new Set(ports)] : null };
 }
@@ -627,21 +624,16 @@ export interface TechMark {
   when?: string;
 }
 
-/**
- * Un renglón de protocolos de una etiqueta, con su marca si no sigue la política de la flecha y los
- * identificadores (`refs`) que son solo de ese protocolo.
- */
+/** Un renglón de protocolos de una etiqueta, con su marca si no sigue la política de la flecha. */
 export interface TechRow {
   text: string;
   mark?: TechMark;
-  refs?: string[];
 }
 
 /**
  * Protocolos y puertos de un sentido de una relación (`way`: la relación o su `back`), un renglón
- * por cada protocolo con puertos o con identificadores propios; los que no tienen ni uno ni otro y
- * comparten política van juntos. Cada renglón lleva su marca cuando su política no es la de la
- * flecha (`look`, ver `relationPolicy`).
+ * por cada protocolo con puertos; los que no tienen puerto y comparten política van juntos. Cada
+ * renglón lleva su marca cuando su política no es la de la flecha (`look`, ver `relationPolicy`).
  */
 export function relationTechRows(way: WithPolicy, inherited: Policy = way.policy ?? 'allowed', look: Policy = relationPolicy(way)): TechRow[] {
   const channels = relationChannels(way);
@@ -651,25 +643,23 @@ export function relationTechRows(way: WithPolicy, inherited: Policy = way.policy
   };
   const sameMark = (a?: TechMark, b?: TechMark) => a?.policy === b?.policy && a?.when === b?.when;
   const rows: TechRow[] = [];
-  const own = (c: RelationChannel) => c.ports.length > 0 || !!c.refs?.length;
-  // Sin puertos ni identificadores: juntos por política, en el orden en que aparece cada una.
-  for (const c of channels.filter((c) => c.id && !own(c))) {
+  // Sin puertos: juntos por política, en el orden en que aparece cada una.
+  for (const c of channels.filter((c) => c.id && !c.ports.length)) {
     const mark = markOf(c);
     const row = rows.find((r) => sameMark(r.mark, mark));
     if (row) row.text += `, ${channelText(c)}`;
     else rows.push({ text: channelText(c), ...(mark ? { mark } : {}) });
   }
-  for (const c of channels.filter(own)) {
+  for (const c of channels.filter((c) => c.ports.length)) {
     const mark = markOf(c);
-    rows.push({ text: channelText(c), ...(mark ? { mark } : {}), ...(c.refs?.length ? { refs: c.refs } : {}) });
+    rows.push({ text: channelText(c), ...(mark ? { mark } : {}) });
   }
   return rows;
 }
 
-/** Un renglón en texto plano: "Syslog :514 (deshabilitado)", "HTTPS :443 (FW-0142)". */
+/** Un renglón en texto plano: "HTTPS :443", "Syslog :514 (deshabilitado)". */
 export function techRowText(row: TechRow): string {
-  const extra = [...(row.refs ?? []), ...(row.mark ? [techMarkText(row.mark)] : [])];
-  return extra.length ? `${row.text} (${extra.join(', ')})` : row.text;
+  return row.mark ? `${row.text} (${techMarkText(row.mark)})` : row.text;
 }
 
 /** Cómo se dice la marca de un renglón en texto plano: "denegado", "opcional", "si hay ventana". */

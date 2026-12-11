@@ -37,7 +37,6 @@ import {
   indexOf,
   placeableElements,
   relationBack,
-  relationRefs,
   relationsOf,
   searchCatalog,
   sortedValues,
@@ -71,14 +70,12 @@ import {
   planAddElement,
   planAddFlowStep,
   planConnect,
-  planControl,
   planCreateFlow,
   planDeleteFlow,
   planLayout,
   planNote,
   planPlace,
   planReplyComment,
-  planThreat,
   planResolveComment,
   planUpdateFlow,
   type CommentStatus,
@@ -112,15 +109,6 @@ const patch = z.record(z.string(), z.unknown());
 const pending = z
   .array(z.string().min(1))
   .describe('Datos que todavía faltan definir, uno por texto: ["VLAN ID por confirmar"]. Lo que la fuente no dice no se inventa: se marca acá. Se ve en el lienzo (ámbar, con un reloj) y lo lista `analyze`');
-const refs = z
-  .array(z.string().min(1).max(40))
-  .describe('Identificadores visibles de algo de afuera del modelo: el flujo del modelado de amenazas ("F-03"), la regla de firewall ("FW-0142"), un ticket. El lienzo los muestra delante de la etiqueta de la flecha');
-const threats = z
-  .array(z.object({ id: z.string().min(1).max(40), title: z.string().min(1), severity: z.enum(RISKS).optional(), controls: z.array(z.string().min(1)).optional() }))
-  .describe('Amenazas del modelado de amenazas que caen acá: [{ id: "T-07", title, severity: low|medium|high|critical, controls: ["C-02"] }]. `controls` son IDs de controles declarados en `controls` de cualquier elemento o relación');
-const controls = z
-  .array(z.object({ id: z.string().min(1).max(40), title: z.string().min(1) }))
-  .describe('Controles de seguridad que se aplican acá: [{ id: "C-02", title }]. Se declaran donde se aplican (el firewall, la regla, el equipo); las amenazas los apuntan por ID');
 const policy = z.enum(POLICIES).describe('Política del flujo: allowed (por defecto), optional (puede abrirse o no), disabled (existe, está apagado), conditional (vale si se cumple `when`), denied (tiene que estar bloqueado)');
 /** Un protocolo: su ID, o el ID con sus puertos y, si no es la de la relación, su política. */
 const protocolEntry = z.union([
@@ -130,7 +118,6 @@ const protocolEntry = z.union([
     ports: z.array(z.number().int().min(1).max(65535)).min(1).optional(),
     policy: policy.optional(),
     when: z.string().optional(),
-    refs: z.array(z.string().min(1).max(40)).optional().describe('Identificadores que son solo de este protocolo (la regla de firewall que lo abre): ["FW-0142"]'),
   }),
 ]);
 
@@ -199,8 +186,6 @@ function brief(el: Element) {
   if (el.status && el.status !== 'live') out.status = el.status;
   if ('risk' in el && el.risk) out.risk = el.risk;
   if ((el.kind === 'node' || el.kind === 'group') && el.zone) out.zone = el.zone;
-  if (el.threats?.length) out.threats = el.threats.map((t) => t.id);
-  if (el.controls?.length) out.controls = el.controls.map((c) => c.id);
   return out;
 }
 
@@ -211,12 +196,8 @@ function relationBrief(model: Model, rel: Relation) {
     to: rel.to,
     name: `${model.elements[rel.from]?.name ?? rel.from} → ${model.elements[rel.to]?.name ?? rel.to}`,
   };
-  const visible = relationRefs(rel);
-  if (visible.length) out.refs = visible;
   if (rel.label) out.label = rel.label;
   if (rel.protocols?.length) out.protocols = rel.protocols;
-  if (rel.threats?.length) out.threats = rel.threats.map((t) => t.id);
-  if (rel.controls?.length) out.controls = rel.controls.map((c) => c.id);
   if (rel.direction === 'bidirectional') out.bidirectional = true;
   const back = relationBack(rel);
   if (back) out.back = back;
@@ -345,17 +326,16 @@ export function registerTools(server: McpServer, session: Session): void {
     'list_relations',
     {
       title: 'Listar relaciones',
-      description: 'Relaciones del modelo. Filtros opcionales: las de un elemento, por origen/destino, la que lleva un identificador visible (`ref`: "FW-0142") o solo las que no declaran protocolos.',
+      description: 'Relaciones del modelo. Filtros opcionales: las de un elemento, por origen/destino o solo las que no declaran protocolos.',
       inputSchema: z.object({
         element: z.string().optional().describe('Relaciones que entran o salen de este elemento'),
         from: z.string().optional(),
         to: z.string().optional(),
-        ref: z.string().optional().describe('Identificador visible del flujo o de uno de sus protocolos (F-03, FW-0142)'),
         withoutProtocols: z.boolean().optional().describe('Solo las que no tienen protocols'),
       }),
       annotations: READ,
     },
-    read((ws, args: { element?: string; from?: string; to?: string; ref?: string; withoutProtocols?: boolean }) => {
+    read((ws, args: { element?: string; from?: string; to?: string; withoutProtocols?: boolean }) => {
       const m = ws.model;
       let items = sortedValues(m.relations);
       if (args.element) {
@@ -369,10 +349,6 @@ export function registerTools(server: McpServer, session: Session): void {
       if (args.to) {
         const id = ws.element(args.to).id;
         items = items.filter((r) => r.to === id);
-      }
-      if (args.ref) {
-        const wanted = norm(args.ref);
-        items = items.filter((r) => relationRefs(r).some((x) => norm(x) === wanted));
       }
       if (args.withoutProtocols) items = items.filter((r) => !r.protocols?.length);
       return { total: items.length, relations: items.map((r) => relationBrief(m, r)) };
@@ -513,7 +489,7 @@ export function registerTools(server: McpServer, session: Session): void {
     {
       title: 'Analizar',
       description:
-        'Análisis de calidad: huérfanos (sin relaciones), ciclos de dependencias, violaciones C4, relaciones sin protocolo (con sugerencias), hotspots de riesgo (riesgo alto/crítico, deprecados en uso, mucha dependencia), `pending`: los datos que el modelo marca como pendientes de definir, con el elemento, la interfaz o la relación a la que le faltan, y `threats`: las amenazas del modelado de amenazas, cada una con dónde cae, los controles que la mitigan y si está abierta (alta o crítica sin control).',
+        'Análisis de calidad: huérfanos (sin relaciones), ciclos de dependencias, violaciones C4, relaciones sin protocolo (con sugerencias), hotspots de riesgo (riesgo alto/crítico, deprecados en uso, mucha dependencia) y `pending`: los datos que el modelo marca como pendientes de definir, con el elemento, la interfaz o la relación a la que le faltan.',
       inputSchema: z.object({ hotspotLimit: z.number().int().positive().max(100).optional() }),
       annotations: READ,
     },
@@ -598,8 +574,6 @@ export function registerTools(server: McpServer, session: Session): void {
         gateway: z.string().optional().describe('Solo node (red o subred): su puerta de enlace por defecto'),
         zone: z.string().max(60).optional().describe('Solo node y group: zona de confianza ("Restringida", "DMZ"). Se ve en el título del marco'),
         pending: pending.optional(),
-        threats: threats.optional(),
-        controls: controls.optional(),
         infraType: z.enum(INFRA_TYPES).optional().describe('Solo infra: firewall, load-balancer, dns, gateway (el de red), api-gateway, ingress, egress, nat, vpn, link (enlace dedicado), security-group, waf, cdn, proxy, router, bastion (jump host), pam'),
         of: z.string().optional().describe('Solo instance: el container, store, bus o system que despliega (ID o nombre)'),
         replicas: z.number().int().positive().optional().describe('Solo instance: réplicas'),
@@ -700,14 +674,11 @@ export function registerTools(server: McpServer, session: Session): void {
         policy: policy.optional(),
         when: z.string().optional().describe('Condición o motivo de la política: "Solo en la ventana de mantenimiento"'),
         pending: pending.optional(),
-        refs: refs.optional(),
-        threats: threats.optional(),
-        controls: controls.optional(),
         status: status.optional(),
       }),
       annotations: WRITE,
     },
-    write(async (ws, args: { from: string; to: string; label?: string; description?: string; protocols?: Relation['protocols']; ports?: number[]; bidirectional?: boolean; back?: { label?: string; protocols?: Relation['protocols'] }; policy?: Relation['policy']; when?: string; pending?: string[]; refs?: string[]; threats?: Relation['threats']; controls?: Relation['controls']; status?: Relation['status'] }) => {
+    write(async (ws, args: { from: string; to: string; label?: string; description?: string; protocols?: Relation['protocols']; ports?: number[]; bidirectional?: boolean; back?: { label?: string; protocols?: Relation['protocols'] }; policy?: Relation['policy']; when?: string; pending?: string[]; status?: Relation['status'] }) => {
       const plan = planConnect(ws.model, { ...args, direction: args.bidirectional ? 'bidirectional' : undefined });
       const names = `${ws.model.elements[plan.from]!.name} → ${ws.model.elements[plan.to]!.name}`;
       const text = { created: 'Relación creada', bidirectional: 'Relación ahora bidireccional', updated: 'Relación actualizada', exists: 'Ya estaban conectados, sin cambios' }[plan.result];
@@ -721,7 +692,7 @@ export function registerTools(server: McpServer, session: Session): void {
     'update_relation',
     {
       title: 'Modificar relación',
-      description: 'Cambia campos de una relación (refs, label, description, protocols, ports, direction, back, policy, when, pending, status, tags, from, to). null borra el campo. `policy` es allowed, optional, disabled, conditional o denied (un protocolo puede llevar la suya: { id, ports, policy }). `back` es lo que va en el otro sentido de una bidireccional: { label, protocols } y se reemplaza entero.',
+      description: 'Cambia campos de una relación (label, description, protocols, ports, direction, back, policy, when, pending, status, tags, from, to). null borra el campo. `policy` es allowed, optional, disabled, conditional o denied (un protocolo puede llevar la suya: { id, ports, policy }). `back` es lo que va en el otro sentido de una bidireccional: { label, protocols } y se reemplaza entero.',
       inputSchema: z.object({ id: z.string().min(1), patch: patch.describe('Campos a cambiar (null = borrar)') }),
       annotations: WRITE,
     },
@@ -882,47 +853,6 @@ export function registerTools(server: McpServer, session: Session): void {
       const what = plan.result === 'removed' ? 'quitada de' : plan.result === 'created' ? 'agregada a' : 'actualizada en';
       return apply(ws, plan.op, `Nota ${plan.id} ${what} ${plan.view}`, extra);
     }),
-  );
-
-  const securityShape = {
-    target: z.string().min(1).describe('Dónde: un elemento (ID o nombre) o una relación (su ID, "origen--destino")'),
-    title: z.string().optional().describe('Qué es, en una frase. Obligatorio al crear'),
-    remove: z.boolean().optional(),
-  };
-  const securityResult = async (ws: Workspace, plan: ReturnType<typeof planThreat> | ReturnType<typeof planControl>, noun: string, key: 'threat' | 'control') => {
-    const extra = { result: plan.result, target: plan.target, id: plan.id, [key]: plan.value, warnings: plan.warnings };
-    const text = { created: 'en', updated: 'actualizado en', removed: 'quitado de', unchanged: 'sin cambios en' }[plan.result];
-    const summary = `${noun} ${plan.id} ${text} ${plan.name} (${plan.target.id})`;
-    return plan.op ? apply(ws, plan.op, summary, extra) : { ok: true, summary, ...extra, written: [], deleted: [] };
-  };
-
-  server.registerTool(
-    'set_threat',
-    {
-      title: 'Registrar amenaza',
-      description:
-        'Registra, cambia o quita una amenaza del modelado de amenazas sobre un elemento o una relación (trazabilidad: Aegon no hace el modelado, guarda dónde cae cada amenaza y qué la mitiga). Si `id` ya existe ahí, cambia solo los campos indicados. `controls` son IDs de controles declarados con `set_control` donde se aplican. El lienzo muestra un escudo con la cantidad, en rojo si alguna alta o crítica no tiene control, y `validate` avisa.',
-      inputSchema: z.object({
-        ...securityShape,
-        id: z.string().min(1).max(40).describe('ID de la amenaza en el modelado de amenazas: "T-07"'),
-        severity: z.enum(RISKS).optional(),
-        controls: z.array(z.string().min(1)).optional().describe('IDs de los controles que la mitigan (reemplaza la lista): ["C-02"]'),
-      }),
-      annotations: WRITE,
-    },
-    write(async (ws, args: { target: string; id: string; title?: string; severity?: string; controls?: string[]; remove?: boolean }) => securityResult(ws, planThreat(ws.model, args), 'Amenaza', 'threat')),
-  );
-
-  server.registerTool(
-    'set_control',
-    {
-      title: 'Declarar control',
-      description:
-        'Declara, cambia o quita un control de seguridad en el elemento o la relación donde se aplica (el firewall, la regla, el equipo). Las amenazas lo apuntan por ID desde cualquier parte del modelo (`set_threat` con `controls`). El mismo control puede declararse en varios lugares.',
-      inputSchema: z.object({ ...securityShape, id: z.string().min(1).max(40).describe('ID del control: "C-02"') }),
-      annotations: WRITE,
-    },
-    write(async (ws, args: { target: string; id: string; title?: string; remove?: boolean }) => securityResult(ws, planControl(ws.model, args), 'Control', 'control')),
   );
 
   server.registerTool(

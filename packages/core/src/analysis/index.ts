@@ -3,7 +3,6 @@ import type { ElementKind, Id, Risk, Status } from '../schema/index.ts';
 import { carriesTraffic, relationPolicy, relationUsage, suggestProtocols } from '../catalog/index.ts';
 import { inEnvironment, isNetworkRelation, isProductionEnvironment, systemsInPlay, undeployedIn } from '../deployment/index.ts';
 import { validateModel, type Diagnostic } from '../rules/index.ts';
-import { findThreats, type ThreatFinding } from '../security/index.ts';
 
 /**
  * Análisis de calidad del modelo (más allá de la validación): huérfanos, ciclos de dependencias,
@@ -55,9 +54,6 @@ export interface Analysis {
     missingProtocols: number;
     hotspots: number;
     pending: number;
-    /** Amenazas registradas en el modelo y, de esas, las altas o críticas sin control. */
-    threats: number;
-    openThreats: number;
   };
   /** Errores y advertencias de `validateModel` más reglas de estilo C4. */
   violations: Diagnostic[];
@@ -68,8 +64,6 @@ export interface Analysis {
   hotspots: Hotspot[];
   /** Datos que el modelo marca como pendientes de definir (`pending`), uno por renglón. */
   pending: PendingFinding[];
-  /** Amenazas del modelado de amenazas: dónde cae cada una y qué controles la mitigan. */
-  threats: ThreatFinding[];
 }
 
 /** Un dato pendiente: de qué es (un elemento, una de sus interfaces o una relación) y qué falta. */
@@ -121,7 +115,6 @@ export function analyzeModel(model: Model, options: AnalyzeOptions = {}): Analys
   const missingProtocols = findMissingProtocols(model);
   const hotspots = findHotspots(model).slice(0, options.hotspotLimit ?? 10);
   const pending = findPending(model);
-  const threats = findThreats(model);
   return {
     summary: {
       elements: Object.keys(model.elements).length,
@@ -134,8 +127,6 @@ export function analyzeModel(model: Model, options: AnalyzeOptions = {}): Analys
       missingProtocols: missingProtocols.length,
       hotspots: hotspots.length,
       pending: pending.length,
-      threats: threats.length,
-      openThreats: threats.filter((t) => t.open).length,
     },
     violations,
     orphans,
@@ -143,7 +134,6 @@ export function analyzeModel(model: Model, options: AnalyzeOptions = {}): Analys
     missingProtocols,
     hotspots,
     pending,
-    threats,
   };
 }
 

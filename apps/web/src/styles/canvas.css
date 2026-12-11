@@ -827,9 +827,9 @@ button.c4-node__drill:hover {
 
 /* Protocolo y puertos: un renglón por cada protocolo con puertos, sin partirse. */
 /*
- * Renglón de protocolo: el protocolo con sus puertos, sus identificadores y lo que dice su política.
- * Las piezas bajan de renglón de a una cuando no entran (un renglón largo no se sale de la
- * etiqueta); una pieza que sola no entra se parte por sus espacios.
+ * Renglón de protocolo: el protocolo con sus puertos y lo que dice su política. Si no entran
+ * juntos, la política baja de renglón (un renglón largo no se sale de la etiqueta); una pieza que
+ * sola no entra se parte por sus espacios.
  */
 .c4-edge-label .tech {
   display: flex;
@@ -2528,28 +2528,17 @@ button.c4-node__drill:hover {
   text-overflow: ellipsis;
 }
 
-/* Marcas sobre el borde de arriba de una tarjeta, a la derecha: el escudo y lo pendiente. */
-.c4-corner {
+.c4-pending--corner {
   position: absolute;
   top: -9px;
   right: 12px;
   z-index: 3;
-  display: flex;
-  align-items: center;
-  gap: 5px;
   max-width: calc(100% - 96px);
-}
-
-.c4-corner > * {
   box-shadow: 0 0 0 2px var(--canvas);
 }
 
-.c4-corner > .c4-pending {
-  min-width: 0;
-}
-
 /* Con el costo o la carga a la vista, ese lugar es de ellos. */
-.c4-node:has(> .c4-cost) > .c4-corner {
+.c4-node:has(> .c4-cost) > .c4-pending--corner {
   display: none;
 }
 
@@ -2558,7 +2547,7 @@ button.c4-node__drill:hover {
   margin-top: 4px;
 }
 
-.react-flow[data-lod='far'] .c4-corner {
+.react-flow[data-lod='far'] .c4-pending--corner {
   transform: scale(var(--lod-scale, 1));
   transform-origin: right bottom;
 }
@@ -2595,49 +2584,8 @@ button.c4-node__drill:hover {
   flex: none;
 }
 
-/* Trazabilidad con el modelado de amenazas ------------------------------------------------------ */
-/*
- * El escudo dice cuántas amenazas registra un elemento o una relación: gris si están mitigadas, rojo
- * si alguna alta o crítica no tiene control, verde con tilde cuando ahí solo se aplican controles.
- * Los identificadores visibles de un flujo son chips monoespaciados delante de su etiqueta, y la
- * zona de confianza de un marco va en su título, con borde de trazos como un límite de confianza.
- */
-
-.c4-shield {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  height: 17px;
-  box-sizing: border-box;
-  padding: 0 6px 0 5px;
-  border-radius: 999px;
-  border: 1px solid var(--line-strong);
-  background: var(--node-bg);
-  color: var(--fg-muted);
-  font-family: var(--font-mono);
-  font-size: 10px;
-  font-weight: 600;
-  line-height: 15px;
-  letter-spacing: 0;
-  white-space: nowrap;
-}
-
-.c4-shield > svg {
-  flex: none;
-}
-
-.c4-shield[data-tone='open'] {
-  border-color: color-mix(in srgb, var(--danger) 55%, var(--line));
-  background: color-mix(in srgb, var(--danger) 14%, var(--node-bg));
-  color: var(--danger);
-}
-
-.c4-shield[data-tone='ok'] {
-  border-color: color-mix(in srgb, var(--ok) 45%, var(--line));
-  background: color-mix(in srgb, var(--ok) 12%, var(--node-bg));
-  color: color-mix(in srgb, var(--ok) 78%, var(--fg));
-}
+/* Zona de confianza ----------------------------------------------------------------------------- */
+/* Va en el título del marco, con borde de trazos como un límite de confianza. */
 
 .c4-zone {
   flex: none;
@@ -2661,42 +2609,6 @@ button.c4-node__drill:hover {
   margin-left: 2px;
 }
 
-.react-flow[data-lod='far'] .c4-deploy__name :is(.c4-zone, .c4-shield) {
+.react-flow[data-lod='far'] .c4-deploy__name .c4-zone {
   display: none;
-}
-
-/* Identificadores y escudo de una flecha: un renglón de chips arriba de lo que hace. */
-.c4-edge-refs {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  margin-bottom: 2px;
-}
-
-.c4-edge-ref {
-  display: inline-block;
-  padding: 0 4px;
-  border-radius: 4px;
-  border: 1px solid var(--line-strong);
-  background: color-mix(in srgb, var(--fg) 5%, transparent);
-  color: var(--fg-muted);
-  font-family: var(--font-mono);
-  font-size: 9.5px;
-  font-weight: 600;
-  line-height: 13px;
-  white-space: nowrap;
-}
-
-.c4-edge-refs .c4-shield {
-  height: 15px;
-  line-height: 13px;
-}
-
-/* En el renglón de un protocolo, el identificador va pegado a él, más liviano. */
-.c4-edge-label .tech .c4-edge-ref {
-  border-style: dotted;
-  background: none;
-  font-weight: 500;
 }

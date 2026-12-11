@@ -1,6 +1,6 @@
 import { ancestorsOf, sortedValues, type Model } from '../model/index.ts';
 import type { Element, Id, Policy, Relation, View } from '../schema/index.ts';
-import { zoneLabel } from '../security/index.ts';
+import { zoneLabel } from '../deployment/index.ts';
 import { POLICY_LABEL, findBroker, findEngine, findTechnology, mostOpenPolicy, relationPolicy, relationTechnologyBothWays } from '../catalog/index.ts';
 import { OpError } from '../ops/index.ts';
 import { levelRank } from '../rules/hierarchy.ts';
@@ -92,19 +92,10 @@ export function withPolicy(label: string, relations: readonly Relation[]): strin
   return policy === 'allowed' ? text : [`[${POLICY_LABEL[policy]}]`, text].filter(Boolean).join(' ');
 }
 
-/**
- * Los identificadores visibles de una relación van delante de lo que hace: `F-03, FW-0142: Consulta
- * el estado`. Solo cuando la línea es esa relación sola.
- */
-export function withRefs(label: string, relations: readonly Relation[]): string {
-  const refs = relations.length === 1 ? (relations[0]!.refs ?? []) : [];
-  return refs.length ? [refs.join(', '), label].filter(Boolean).join(': ') : label;
-}
-
 /** Etiqueta de una relación del lienzo; las implícitas resumen las relaciones que agrupan. */
 export function edgeLabel(edge: ViewEdge): string {
   const labels = [...new Set(edge.relations.map((r) => r.label).filter((l): l is string => !!l))];
-  if (!edge.implied) return withPolicy(withRefs(labels[0] ?? '', edge.relations), edge.relations);
+  if (!edge.implied) return withPolicy(labels[0] ?? '', edge.relations);
   if (labels.length <= 2) return withPolicy(labels.join(' / '), edge.relations);
   return withPolicy(`${labels.slice(0, 2).join(' / ')} +${labels.length - 2}`, edge.relations);
 }

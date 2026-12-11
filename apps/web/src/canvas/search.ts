@@ -9,7 +9,7 @@ const normalize = (s: string) =>
 /**
  * Texto donde se busca: nombre, ID, tecnología, tags, descripción, motor, broker, dueño y, en
  * despliegue, direcciones (IPs, hosts), ID del recurso, tamaño y lo que despliega una instancia.
- * También su zona de confianza y sus amenazas y controles (por ID o por título).
+ * También su zona de confianza.
  */
 function haystack(el: Element): string {
   const parts: (string | undefined)[] = [el.name, el.id, el.description, el.owner, ...(el.tags ?? [])];
@@ -22,8 +22,6 @@ function haystack(el: Element): string {
   if (el.kind === 'node') parts.push(el.node.size, el.node.region, el.node.account);
   if (el.kind === 'instance') parts.push(el.instance.of);
   if (el.kind === 'node' || el.kind === 'group') parts.push(el.zone);
-  for (const x of [...(el.threats ?? []), ...(el.controls ?? [])]) parts.push(x.id, x.title);
-  for (const t of el.threats ?? []) parts.push(...(t.controls ?? []));
   return normalize(parts.filter(Boolean).join(' '));
 }
 

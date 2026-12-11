@@ -8,7 +8,8 @@ import { analyzeModel } from '../analysis/index.ts';
 import { arrangeViewOp, freePositions } from '../layout/index.ts';
 import { toMermaid, toPlantUml, toStructurizr } from '../export/index.ts';
 import { relationTechnology } from '../catalog/index.ts';
-import { instancesOf, projectedEdges } from './index.ts';
+import { demoModel } from '../demo.ts';
+import { instancesOf, projectedEdges, zoneLabel } from './index.ts';
 
 /** Mini Home Banking: dos contenedores y una base, desplegados en QA detrás de un ingress y un egress. */
 function deploymentModel(): Model {
@@ -176,5 +177,14 @@ describe('despliegue', () => {
     const mmd = toMermaid(model, 'despliegue-qa');
     expect(mmd).toContain('subgraph');
     expect(mmd).toContain('HTTPS :8080');
+  });
+});
+
+describe('zona de confianza', () => {
+  it('se lee sin repetir "zona"', () => {
+    expect(zoneLabel('Restringida')).toBe('Zona Restringida');
+    expect(zoneLabel('Zona de gestión')).toBe('Zona de gestión');
+    expect(zoneLabel(' DMZ ')).toBe('Zona DMZ');
+    expect(demoModel().elements['vlan-cajeros']).toMatchObject({ zone: 'Restringida' });
   });
 });

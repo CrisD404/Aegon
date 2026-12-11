@@ -277,30 +277,21 @@ function datacenterNetwork(): Op[] {
         { name: 'eth1', network: 'vlan-cajeros', address: '10.50.20.5' },
         { name: 'eth2', network: 'vlan-sucursales', pending: ['IP por asignar'] },
       ],
-      // Trazabilidad con el modelado de amenazas: la amenaza cae en la sonda y la mitigan dos
-      // controles, uno acá y otro en el firewall.
-      threats: [{ id: 'T-07', title: 'Movimiento lateral entre redes a través de la sonda', severity: 'high', controls: ['C-02', 'C-05'] }],
-      controls: [{ id: 'C-02', title: 'Sin ruteo entre interfaces: forwarding, bridge y NAT deshabilitados' }],
     }),
-    el({
-      id: 'fw-perimetral', kind: 'infra', name: 'Firewall perimetral', parent: 'vlan-gestion', infra: { type: 'firewall' }, addresses: ['10.50.10.1'],
-      controls: [{ id: 'C-05', title: 'Única entrada de administración, solo con un cambio aprobado' }],
-    }),
+    el({ id: 'fw-perimetral', kind: 'infra', name: 'Firewall perimetral', parent: 'vlan-gestion', infra: { type: 'firewall' }, addresses: ['10.50.10.1'] }),
     el({ id: 'consola-monitoreo', kind: 'infra', name: 'Consola de monitoreo', parent: 'vlan-gestion', infra: { type: 'other' }, addresses: ['10.50.10.20'] }),
     el({ id: 'cajeros', kind: 'node', name: 'Cajeros automáticos', parent: 'vlan-cajeros', node: { type: 'device', instances: 40 } }),
     el({ id: 'enlace-sucursales', kind: 'infra', name: 'Enlace con sucursales', parent: 'vlan-sucursales', infra: { type: 'link' }, addresses: ['10.50.30.20'] }),
     // Quien administra la red: un actor propio de este lienzo.
     el({ id: 'equipo-redes', kind: 'actor', name: 'Equipo de redes', role: 'Redes y seguridad' }),
 
-    // Los identificadores del flujo y de la regla de firewall que lo abre van delante de la etiqueta.
     rel({
-      id: 'equipo-redes--fw-perimetral', from: 'equipo-redes', to: 'fw-perimetral', refs: ['F-01'], label: 'Administra la sonda',
-      protocols: [{ id: 'https', ports: [8443], refs: ['FW-0142'] }], policy: 'conditional', when: 'Solo con un cambio aprobado',
-      threats: [{ id: 'T-02', title: 'Administración sin un cambio aprobado', severity: 'medium', controls: ['C-05'] }],
+      id: 'equipo-redes--fw-perimetral', from: 'equipo-redes', to: 'fw-perimetral', label: 'Administra la sonda',
+      protocols: [{ id: 'https', ports: [8443] }], policy: 'conditional', when: 'Solo con un cambio aprobado',
     }),
     rel({ id: 'fw-perimetral--sonda-monitoreo', from: 'fw-perimetral', to: 'sonda-monitoreo', label: 'Deja pasar', protocols: [{ id: 'https', ports: [8443] }] }),
     rel({ id: 'sonda-monitoreo--consola-monitoreo', from: 'sonda-monitoreo', to: 'consola-monitoreo', label: 'Envía métricas', protocols: [{ id: 'https', ports: [443] }, { id: 'syslog', ports: [514], policy: 'disabled' }] }),
-    rel({ id: 'sonda-monitoreo--cajeros', from: 'sonda-monitoreo', to: 'cajeros', refs: ['F-03'], label: 'Consulta el estado', protocols: [{ id: 'snmp', ports: [161], refs: ['FW-0150'] }, { id: 'ssh', ports: [22], policy: 'denied' }] }),
+    rel({ id: 'sonda-monitoreo--cajeros', from: 'sonda-monitoreo', to: 'cajeros', label: 'Consulta el estado', protocols: [{ id: 'snmp', ports: [161] }, { id: 'ssh', ports: [22], policy: 'denied' }] }),
     rel({ id: 'sonda-monitoreo--enlace-sucursales', from: 'sonda-monitoreo', to: 'enlace-sucursales', label: 'Mide el enlace', protocols: ['icmp'], policy: 'optional', pending: ['Confirmar si se mide por ICMP'] }),
     // Una denegación obligatoria: la sonda está en las dos redes, pero no rutea entre ellas.
     rel({ id: 'vlan-cajeros--vlan-sucursales', from: 'vlan-cajeros', to: 'vlan-sucursales', label: 'Sin tránsito', direction: 'bidirectional', policy: 'denied' }),
