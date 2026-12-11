@@ -28,7 +28,7 @@ import { useLod } from '../lod.ts';
 import { useNodeCost } from '../costs.ts';
 import { moneyCompact } from '../../lib/money.ts';
 import { INFRA_TYPE_ICON, NODE_TYPE_ICON } from './deployment-icons.tsx';
-import { CornerMarks } from '../../ui/Security.tsx';
+import { PendingMark } from '../../ui/Pending.tsx';
 import { MIN_NODE_SIZE } from './sizes.ts';
 import { toggleExpand } from '../../lib/actions.ts';
 import { rpsText, usageText, useNodeLoad } from '../load.ts';
@@ -217,7 +217,7 @@ function ElementNodeImpl({ data, width, height, selected }: NodeProps<ElementFlo
     return (
       <div className="c4-node c4-node--far" {...common}>
         <StatusMark status={data.status} show={data.statusMark} />
-        <CornerMarks el={el} />
+        <PendingMark items={el.pending} id={el.id} className="c4-pending--corner" />
         <span className="c4-node__stripe" />
         <div className="c4-node__name">{el.name}</div>
         <CostBadge id={el.id} />
@@ -241,7 +241,7 @@ function ElementNodeImpl({ data, width, height, selected }: NodeProps<ElementFlo
     <div className="c4-node" {...common} data-tall={tall || undefined} data-new={data.fresh || undefined}>
       <NodeResizer isVisible={selected} minWidth={MIN_NODE_SIZE.element.w} minHeight={MIN_NODE_SIZE.element.h} />
       <StatusMark status={data.status} show={data.statusMark} />
-      <CornerMarks el={el} />
+      <PendingMark items={el.pending} id={el.id} className="c4-pending--corner" />
       <span className="c4-node__stripe" />
       <KindChip el={el} target={target} />
       <div className="c4-node__body">

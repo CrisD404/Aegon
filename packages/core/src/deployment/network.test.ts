@@ -4,7 +4,7 @@ import type { Model } from '../model/index.ts';
 import { applyOp, type Op } from '../ops/index.ts';
 import { validateModel } from '../rules/index.ts';
 import { copyDeploymentOp } from './plan.ts';
-import { interfaceDiagnostics, interfaceToward, ipInCidr, networkCandidates, networkGateway, nextInterfaceName, parseCidr, parseIpv4 } from './network.ts';
+import { interfaceDiagnostics, interfaceToward, ipInCidr, networkCandidates, networkGateway, networkHost, nextInterfaceName, parseCidr, parseIpv4, pluggedNetworks, routeToward } from './network.ts';
 
 const run = (model: Model, op: Op): Model => applyOp(model, op).model;
 const codes = (model: Model, id: string) => interfaceDiagnostics(model).filter((d) => d.entity?.id === id).map((d) => d.code);
@@ -105,6 +105,49 @@ describe('por qué interfaz pasa una relación', () => {
     const none = run(model, { type: 'element.update', id: 'sonda-monitoreo', patch: { interfaces: [{ name: 'eth1', network: 'vlan-cajeros' }, { name: 'eth2', network: 'vlan-sucursales' }] } });
     expect(interfaceToward(none, 'sonda-monitoreo', 'equipo-redes')).toBeNull();
     expect(interfaceToward(model, 'fw-perimetral', 'equipo-redes')).toBeNull();
+  });
+});
+
+describe('lo que corre dentro de un equipo sale por las interfaces del equipo', () => {
+  const instance = (id: string, parent: string): Op => ({ type: 'element.add', element: { id, kind: 'instance', name: id, parent, environments: ['prod'], instance: { of: 'core-bancario' } } });
+  const model = [instance('agente', 'sonda-monitoreo'), instance('otro-agente', 'sonda-monitoreo')].reduce(run, demoModel());
+
+  it('el equipo de un elemento es él mismo o el más cercano de los que lo contienen', () => {
+    expect(networkHost(model, 'sonda-monitoreo')).toBe('sonda-monitoreo');
+    expect(networkHost(model, 'agente')).toBe('sonda-monitoreo');
+    expect(networkHost(model, 'cajeros')).toBeNull();
+  });
+
+  it('va por la interfaz que el equipo tiene en la red del otro', () => {
+    expect(routeToward(model, 'sonda-monitoreo', 'cajeros')).toEqual({ host: 'sonda-monitoreo', index: 1 });
+    expect(routeToward(model, 'agente', 'cajeros')).toEqual({ host: 'sonda-monitoreo', index: 1 });
+    expect(routeToward(model, 'agente', 'enlace-sucursales')).toEqual({ host: 'sonda-monitoreo', index: 2 });
+    // Hacia afuera, por la que tiene puerta de enlace.
+    expect(routeToward(model, 'agente', 'equipo-redes')).toEqual({ host: 'sonda-monitoreo', index: 0 });
+    // El que no corre en un equipo con interfaces no tiene por dónde.
+    expect(routeToward(model, 'cajeros', 'agente')).toBeNull();
+  });
+
+  it('dos equipos se hablan por la red que comparten, también lo que corre en ellos', () => {
+    const colector: Op = { type: 'element.add', element: { id: 'colector', kind: 'node', name: 'Colector', parent: 'dc-central', node: { type: 'vm' }, interfaces: [{ name: 'eth0', network: 'vlan-gestion', gateway: '10.50.10.1' }, { name: 'eth1', network: 'vlan-sucursales' }] } };
+    const two = [colector, instance('recolector', 'colector')].reduce(run, model);
+    expect(routeToward(two, 'agente', 'recolector')).toBeNull(); // comparten dos redes: no hay una sola respuesta
+    const one = run(two, { type: 'element.update', id: 'colector', patch: { interfaces: [{ name: 'eth1', network: 'vlan-sucursales' }] } });
+    expect(routeToward(one, 'agente', 'recolector')).toEqual({ host: 'sonda-monitoreo', index: 2 });
+    expect(routeToward(one, 'recolector', 'agente')).toEqual({ host: 'colector', index: 0 });
+  });
+
+  it('dentro del mismo equipo no se sale a la red', () => {
+    expect(routeToward(model, 'agente', 'otro-agente')).toBeNull();
+    expect(routeToward(model, 'agente', 'sonda-monitoreo')).toBeNull();
+    expect(interfaceToward(model, 'sonda-monitoreo', 'agente')).toBeNull();
+  });
+
+  it('un equipo está en la red de cada interfaz y, si es una subred, en la red que la contiene', () => {
+    expect([...pluggedNetworks(model, 'sonda-monitoreo')]).toEqual(['vlan-gestion', 'vlan-cajeros', 'vlan-sucursales']);
+    const vm = run(model, { type: 'element.add', element: { id: 'vm-nube', kind: 'node', name: 'VM', parent: 'aws-prod', environments: ['prod'], node: { type: 'vm' }, interfaces: [{ name: 'eth0', network: 'subnet-privada-prod' }] } });
+    // La subred está en la VPC; la cuenta de la nube que las contiene ya no es una red.
+    expect([...pluggedNetworks(vm, 'vm-nube')]).toEqual(['subnet-privada-prod', 'vpc-prod']);
   });
 });
 

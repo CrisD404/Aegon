@@ -1,9 +1,32 @@
 import { describe, expect, it } from 'vitest';
 import { Position } from '@xyflow/react';
-import { anchorPoint, edgeEnds, floatingEnds, longestSegment, nearestAnchor, routedPath, routedPointAt, segmentCrosses, segmentDistance, titleDetour, type Pt, type Rect } from './geometry.ts';
+import { anchorPoint, edgeEnds, floatingEnds, laneRects, longestSegment, nearestAnchor, routedPath, routedPointAt, segmentCrosses, segmentDistance, titleDetour, type Pt, type Rect } from './geometry.ts';
 
 const a: Rect = { x: 0, y: 0, w: 100, h: 40 };
 const b: Rect = { x: 400, y: 0, w: 100, h: 40 };
+
+describe('carriles de las flechas que comparten sus dos puntas', () => {
+  it('sin carril, las puntas quedan donde están', () => {
+    expect(laneRects(a, b, undefined)).toEqual([a, b]);
+    expect(laneRects(a, b, 0)).toEqual([a, b]);
+  });
+
+  it('corre las dos puntas a un costado del trazo, lo mismo en un sentido que en el otro', () => {
+    // Trazo horizontal: el carril corre hacia abajo (o hacia arriba, si es negativo).
+    expect(laneRects(a, b, 5)).toEqual([{ ...a, y: 5 }, { ...b, y: 5 }]);
+    expect(laneRects(b, a, 5)).toEqual([{ ...b, y: 5 }, { ...a, y: 5 }]);
+    expect(laneRects(a, b, -5)).toEqual([{ ...a, y: -5 }, { ...b, y: -5 }]);
+    // Trazo vertical: hacia el costado.
+    const under: Rect = { x: 0, y: 300, w: 100, h: 40 };
+    const [s, t] = laneRects(a, under, 5);
+    expect([s.x, s.y, t.x, t.y]).toEqual([-5, 0, -5, 300]);
+    // Dos carriles quedan en paralelo: las flechas no se cruzan.
+    const one = floatingEnds(...laneRects(a, b, -5));
+    const other = floatingEnds(...laneRects(a, b, 5));
+    expect(other.sourceY - one.sourceY).toBe(10);
+    expect(other.targetY - one.targetY).toBe(10);
+  });
+});
 
 describe('flechas acomodadas a mano', () => {
   it('sin nada acomodado, los extremos son los de siempre', () => {

@@ -57,7 +57,7 @@ describe('servidor MCP', () => {
       [
         'add_element', 'analyze', 'connect', 'create_child_view', 'create_view', 'export', 'get_element', 'get_relation',
         'get_view', 'get_workspace', 'layout_view', 'list_elements', 'list_relations', 'list_views', 'place',
-        'remove_element', 'remove_relation', 'remove_view', 'search_catalog', 'set_control', 'set_edge_style', 'set_note', 'set_threat', 'unplace', 'update_element',
+        'remove_element', 'remove_relation', 'remove_view', 'search_catalog', 'set_edge_style', 'set_note', 'unplace', 'update_element',
         'update_relation', 'update_view', 'update_workspace', 'validate', 'simulate',
         'list_flows', 'get_flow', 'create_flow', 'add_flow_step', 'update_flow', 'delete_flow',
         'list_comments', 'add_comment', 'reply_comment', 'resolve_comment', 'delete_comment',
@@ -672,41 +672,10 @@ describe('datos de red y pendientes por MCP', () => {
   });
 });
 
-describe('trazabilidad por MCP', () => {
-  it('set_control y set_threat registran dónde cae cada cosa; analyze y list_relations la encuentran', async () => {
-    const control = (await mcp.call('set_control', { target: 'api', id: 'C-01', title: 'Autenticación mutua entre servicios' })).json;
-    expect(control).toMatchObject({ ok: true, result: 'created', target: { type: 'element', id: 'api' }, control: { id: 'C-01' } });
-    const rel = (await mcp.call('connect', { from: 'web', to: 'api', refs: ['F-03'], protocols: [{ id: 'https', ports: [443], refs: ['FW-0142'] }] })).json;
-    expect(rel.relation).toMatchObject({ refs: ['F-03'], protocols: [{ id: 'https', ports: [443], refs: ['FW-0142'] }] });
-
-    const threat = (await mcp.call('set_threat', { target: rel.id, id: 'T-01', title: 'Suplantación del frontend', severity: 'high', controls: ['C-01', 'C-09'] })).json;
-    expect(threat).toMatchObject({ result: 'created', target: { type: 'relation', id: rel.id }, threat: { id: 'T-01', severity: 'high', controls: ['C-01', 'C-09'] } });
-    expect(threat.warnings.join(' ')).toContain('"C-09" todavía no está declarado');
-    expect((await mcp.call('validate', {})).json.diagnostics.map((d: { code: string }) => d.code)).toContain('threat-control-missing');
-
-    // Cambia solo lo indicado.
-    const fixed = (await mcp.call('set_threat', { target: rel.id, id: 'T-01', controls: ['C-01'] })).json;
-    expect(fixed).toMatchObject({ result: 'updated', threat: { title: 'Suplantación del frontend', severity: 'high', controls: ['C-01'] }, warnings: [] });
-
-    const analysis = (await mcp.call('analyze', {})).json;
-    expect(analysis.summary).toMatchObject({ threats: 1, openThreats: 0 });
-    expect(analysis.threats[0]).toMatchObject({ id: 'T-01', name: 'Web → API', controls: ['C-01'], open: false });
-
-    const found = (await mcp.call('list_relations', { ref: 'fw-0142' })).json;
-    expect(found.relations).toHaveLength(1);
-    expect(found.relations[0]).toMatchObject({ id: rel.id, refs: ['F-03', 'FW-0142'], threats: ['T-01'] });
-    expect((await mcp.call('list_relations', { ref: 'FW-9999' })).json.total).toBe(0);
-    expect((await mcp.call('get_element', { id: 'api' })).json.element.controls).toEqual([{ id: 'C-01', title: 'Autenticación mutua entre servicios' }]);
-
-    const removed = (await mcp.call('set_threat', { target: rel.id, id: 'T-01', remove: true })).json;
-    expect(removed.result).toBe('removed');
-    expect((await mcp.call('get_relation', { id: rel.id })).json.relation.threats).toBeUndefined();
-    expect((await mcp.call('set_control', { target: 'api', id: 'C-77', remove: true })).isError).toBe(true);
-  });
-
-  it('add_element lleva la zona, las amenazas y los controles', async () => {
-    const made = (await mcp.call('add_element', { kind: 'group', name: 'Red de pagos', provider: 'network', zone: 'Restringida', threats: [{ id: 'T-05', title: 'Salida no autorizada', severity: 'medium' }], controls: [{ id: 'C-03', title: 'Sin salida a Internet' }] })).json;
-    expect(made.element).toMatchObject({ zone: 'Restringida', threats: [{ id: 'T-05' }], controls: [{ id: 'C-03' }] });
+describe('zona de confianza por MCP', () => {
+  it('add_element lleva la zona de un nodo o un grupo', async () => {
+    const made = (await mcp.call('add_element', { kind: 'group', name: 'Red de pagos', provider: 'network', zone: 'Restringida' })).json;
+    expect(made.element).toMatchObject({ zone: 'Restringida' });
     const listed = (await mcp.call('get_element', { id: made.id })).json.element;
     expect(listed).toMatchObject({ zone: 'Restringida' });
     const ignored = (await mcp.call('add_element', { kind: 'system', name: 'Otro sistema', zone: 'DMZ' })).json;

@@ -7,8 +7,6 @@ import {
   INSTANCE_OF_KINDS,
   MESSAGE_BROKERS,
   NOTE_TONES,
-  RISKS,
-  controlIndex,
   NODE_TYPES,
   POLICIES,
   PROTOCOLS,
@@ -38,8 +36,6 @@ import {
   uniqueId,
   type CatalogItem,
   type ProtocolUse,
-  type Control,
-  type Threat,
   type ContainerType,
   type Direction,
   type Element,
@@ -146,10 +142,6 @@ export interface AddElementInput {
   instances?: number;
   /** node y group: zona de confianza (`Restringida`, `DMZ`); se ve en el título del marco. */
   zone?: string;
-  /** Amenazas identificadas sobre el elemento (del modelado de amenazas). */
-  threats?: Threat[];
-  /** Controles de seguridad que se aplican en el elemento. */
-  controls?: Control[];
   /** node (red o subred): ID de la VLAN, de 1 a 4094. */
   vlan?: number;
   /** node (red o subred): puerta de enlace por defecto. */
@@ -202,8 +194,6 @@ export function planAddElement(model: Model, input: AddElementInput): AddElement
   if (input.tags?.length) fields.tags = input.tags;
   if (input.status) fields.status = input.status;
   if (input.pending?.length) fields.pending = cleanPending(input.pending);
-  if (input.threats?.length) fields.threats = input.threats;
-  if (input.controls?.length) fields.controls = input.controls;
   if (input.zone?.trim()) {
     if (kind === 'node' || kind === 'group') fields.zone = input.zone.trim();
     else warnings.push('"zone" solo aplica a un nodo de despliegue o a un grupo: se ignora');
@@ -365,12 +355,6 @@ export interface ConnectInput {
   tags?: string[];
   /** Datos del flujo que todavía faltan definir (`Puerto por confirmar`). */
   pending?: string[];
-  /** Identificadores visibles del flujo (`F-03`, `FW-0142`): van delante de la etiqueta. */
-  refs?: string[];
-  /** Amenazas identificadas sobre el flujo. */
-  threats?: Threat[];
-  /** Controles de seguridad que se aplican en el flujo. */
-  controls?: Control[];
 }
 
 export interface ConnectPlan {
@@ -399,13 +383,10 @@ export function normalizeTechnologies(technologies: readonly string[], warnings:
  * Protocolos de una relación con los IDs del catálogo (`HTTPS` → `https`, `gRPC` → `grpc`). Cada uno
  * puede traer sus puertos pegados con dos puntos y separados con barra (`dns:53`, `ldap:389/636`) y,
  * después de un igual, su política cuando no es la de la relación: `syslog:514=disabled`, `ssh=denied`.
- * Al final, con numeral, los identificadores que son solo de ese protocolo: `https:443#FW-0142`.
  */
 export function normalizeProtocols(protocols: readonly (string | ProtocolUse)[], warnings: string[]): (string | ProtocolUse)[] {
   return protocols.map((entry) => {
-    const [head = '', ...tail] = typeof entry === 'string' ? entry.trim().split('#') : [];
-    const refs = cleanPending(typeof entry === 'string' ? tail : (entry.refs ?? []));
-    const [spec = '', mark] = typeof entry === 'string' ? head.split('=') : [];
+    const [spec = '', mark] = typeof entry === 'string' ? entry.trim().split('=') : [];
     const text = typeof entry === 'string' ? /^(.+?):([\d/+]+)$/.exec(spec.trim()) : null;
     const name = typeof entry === 'string' ? (text ? text[1]! : spec.trim()) : entry.id;
     const ports = typeof entry === 'string' ? (text ? text[2]!.split(/[/+]/).filter(Boolean).map(Number) : []) : (entry.ports ?? []);
@@ -419,8 +400,8 @@ export function normalizeProtocols(protocols: readonly (string | ProtocolUse)[],
     const id = catalogId(PROTOCOLS, name, findProtocol);
     if (!id) warnings.push(`Protocolo "${name}" fuera del catálogo: se guarda tal cual`);
     const marked = policy && policy !== 'allowed' ? { policy: policy as Policy } : {};
-    if (!ports.length && !('policy' in marked) && !when && !refs.length) return id ?? name;
-    return { id: id ?? name, ...(ports.length ? { ports: [...new Set(ports)] } : {}), ...marked, ...(when ? { when } : {}), ...(refs.length ? { refs } : {}) };
+    if (!ports.length && !('policy' in marked) && !when) return id ?? name;
+    return { id: id ?? name, ...(ports.length ? { ports: [...new Set(ports)] } : {}), ...marked, ...(when ? { when } : {}) };
   });
 }
 
@@ -444,9 +425,6 @@ export function planConnect(model: Model, input: ConnectInput): ConnectPlan {
   if (input.status) fields.status = input.status;
   if (input.tags?.length) fields.tags = input.tags;
   if (input.pending?.length) fields.pending = cleanPending(input.pending);
-  if (input.refs?.length) fields.refs = cleanPending(input.refs);
-  if (input.threats?.length) fields.threats = input.threats;
-  if (input.controls?.length) fields.controls = input.controls;
   // Lo que va en el otro sentido: declararlo ya dice que la relación es de ida y vuelta.
   const returning: { label?: string; protocols?: (string | ProtocolUse)[] } = {};
   if (input.back?.label) returning.label = input.back.label;
@@ -565,110 +543,6 @@ export function planNote(model: Model, input: NoteInput): NotePlan {
   const note = noteAt(view, base, at, element);
   const same = !!prev && JSON.stringify(Object.entries(prev).sort()) === JSON.stringify(Object.entries(note).sort());
   return { op: same ? null : { type: 'view.note', view: view.id, id, note }, view: view.id, id, result: same ? 'unchanged' : prev ? 'updated' : 'created', note };
-}
-
-export interface SecurityInput {
-  /** Dónde cae: un elemento (ID o nombre) o una relación (su ID, `origen--destino`). */
-  target: string;
-  /** ID de la amenaza (`T-07`) o del control (`C-02`) en el modelado de amenazas. */
-  id: string;
-  title?: string;
-  remove?: boolean;
-}
-
-export interface ThreatInput extends SecurityInput {
-  severity?: string;
-  /** IDs de los controles que la mitigan (reemplaza la lista; vacía, la deja sin controles). */
-  controls?: string[];
-}
-
-export interface SecurityPlan<T> {
-  op: Op | null;
-  target: { type: 'element' | 'relation'; id: Id };
-  /** Nombre legible de dónde cae: `Firewall perimetral`, `Sonda → Cajeros`. */
-  name: string;
-  id: string;
-  result: 'created' | 'updated' | 'removed' | 'unchanged';
-  value: T | null;
-  warnings: string[];
-}
-
-type SecuredTarget = { type: 'element' | 'relation'; id: Id; name: string; threats: Threat[]; controls: Control[] };
-
-/** El elemento o la relación del que se habla: primero por ID exacto, después un elemento por nombre. */
-function resolveSecured(model: Model, ref: string): SecuredTarget {
-  const rel = model.elements[ref] ? undefined : model.relations[ref];
-  if (rel) {
-    const name = `${model.elements[rel.from]?.name ?? rel.from} → ${model.elements[rel.to]?.name ?? rel.to}`;
-    return { type: 'relation', id: rel.id, name, threats: [...(rel.threats ?? [])], controls: [...(rel.controls ?? [])] };
-  }
-  const el = resolveRef(sortedValues(model.elements), ref, 'elemento');
-  return { type: 'element', id: el.id, name: el.name, threats: [...(el.threats ?? [])], controls: [...(el.controls ?? [])] };
-}
-
-function securedOp(target: SecuredTarget, field: 'threats' | 'controls', list: readonly unknown[]): Op {
-  const patch = { [field]: list.length ? list : null };
-  return target.type === 'element' ? { type: 'element.update', id: target.id, patch } : { type: 'relation.update', id: target.id, patch };
-}
-
-/**
- * Registra, cambia o quita una amenaza de un elemento o una relación (por su ID). Avisa si apunta a
- * un control que nadie declara y si queda alta o crítica sin control.
- */
-export function planThreat(model: Model, input: ThreatInput): SecurityPlan<Threat> {
-  const target = resolveSecured(model, input.target);
-  const id = input.id.trim();
-  if (!id) throw new WorkspaceError('invalid-field', 'Falta el ID de la amenaza (T-07)');
-  const base = { target: { type: target.type, id: target.id }, name: target.name, id, warnings: [] as string[] };
-  const at = target.threats.findIndex((t) => t.id === id);
-  const prev = at >= 0 ? target.threats[at] : undefined;
-  if (input.remove) {
-    if (!prev) throw new WorkspaceError('not-found', `"${target.name}" no tiene la amenaza "${id}"`);
-    return { ...base, op: securedOp(target, 'threats', target.threats.filter((_, i) => i !== at)), result: 'removed', value: null };
-  }
-  if (input.severity !== undefined && !(RISKS as readonly string[]).includes(input.severity)) {
-    throw new WorkspaceError('invalid-field', `Severidad inválida "${input.severity}": usá ${RISKS.join(', ')}`);
-  }
-  const title = input.title?.trim() || prev?.title;
-  if (!title) throw new WorkspaceError('invalid-field', 'Falta el título de la amenaza');
-  const severity = (input.severity ?? prev?.severity) as Risk | undefined;
-  const controls = input.controls ? cleanPending(input.controls) : (prev?.controls ?? []);
-  const threat: Threat = { id, title, ...(severity ? { severity } : {}), ...(controls.length ? { controls } : {}) };
-  const known = controlIndex(model);
-  for (const c of controls) {
-    if (!known.has(c)) base.warnings.push(`El control "${c}" todavía no está declarado: sumalo donde se aplica (aegon control <dónde> ${c} "<título>")`);
-  }
-  if ((severity === 'high' || severity === 'critical') && !controls.length) base.warnings.push(`La amenaza ${id} es ${severity === 'high' ? 'alta' : 'crítica'} y no tiene ningún control (--controls)`);
-  if (prev && JSON.stringify(prev) === JSON.stringify(threat)) return { ...base, op: null, result: 'unchanged', value: threat };
-  const next = prev ? target.threats.map((t, i) => (i === at ? threat : t)) : [...target.threats, threat];
-  return { ...base, op: securedOp(target, 'threats', next), result: prev ? 'updated' : 'created', value: threat };
-}
-
-/** Declara, cambia o quita un control de seguridad en el elemento o la relación donde se aplica. */
-export function planControl(model: Model, input: SecurityInput): SecurityPlan<Control> {
-  const target = resolveSecured(model, input.target);
-  const id = input.id.trim();
-  if (!id) throw new WorkspaceError('invalid-field', 'Falta el ID del control (C-02)');
-  const base = { target: { type: target.type, id: target.id }, name: target.name, id, warnings: [] as string[] };
-  const at = target.controls.findIndex((c) => c.id === id);
-  const prev = at >= 0 ? target.controls[at] : undefined;
-  if (input.remove) {
-    if (!prev) throw new WorkspaceError('not-found', `"${target.name}" no tiene el control "${id}"`);
-    // Si era el único lugar donde estaba, las amenazas que lo apuntan quedan sin él.
-    if ((controlIndex(model).get(id)?.length ?? 0) <= 1) {
-      const orphaned = [...sortedValues(model.elements), ...sortedValues(model.relations)].flatMap((e) => (e.threats ?? []).filter((t) => t.controls?.includes(id)).map((t) => t.id));
-      const ids = [...new Set(orphaned)];
-      if (ids.length) base.warnings.push(`${ids.length === 1 ? `La amenaza ${ids[0]} apunta` : `Las amenazas ${ids.join(', ')} apuntan`} a "${id}", que deja de estar declarado`);
-    }
-    return { ...base, op: securedOp(target, 'controls', target.controls.filter((_, i) => i !== at)), result: 'removed', value: null };
-  }
-  // El mismo control puede aplicarse en varios lugares: sin título, toma el que ya tiene en otro.
-  const title = input.title?.trim() || prev?.title || controlIndex(model).get(id)?.[0]?.control.title;
-  if (!title) throw new WorkspaceError('invalid-field', 'Falta el título del control');
-  const control: Control = { id, title };
-  if (prev && prev.title === title) return { ...base, op: null, result: 'unchanged', value: control };
-  const next = prev ? target.controls.map((c, i) => (i === at ? control : c)) : [...target.controls, control];
-  return { ...base, op: securedOp(target, 'controls', next), result: prev ? 'updated' : 'created', value: control };
 }
 
 /** ELK en Node (`elkjs`): el mismo layout que la app, que lo corre en un Web Worker. */

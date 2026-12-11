@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { OpError, POLICIES, RISKS, STATUSES, type Policy, type Risk, type Status } from '@aegon/core';
 import { lint, validate } from './commands/check.ts';
 import { diff } from './commands/diff.ts';
-import { add, connect, control, layout, note, threat } from './commands/edit.ts';
+import { add, connect, layout, note } from './commands/edit.ts';
 import { exportCommand, exportFlowCommand } from './commands/export.ts';
 import { comments, flow, flows } from './commands/flows.ts';
 import { init } from './commands/init.ts';
@@ -236,8 +236,6 @@ Despliegue:
   -p, --protocols <a,b>    Protocolos del catálogo (https, rest, grpc, kafka, jdbc…). Cada uno puede
                            llevar sus puertos (dns:53,ntp:123,ldap:389/636) y su política, si no es
                            la de la relación: https:443,syslog:514=disabled,ssh:22=denied
-  --refs <a,b>             Identificadores visibles del flujo (F-03, FW-0142): van delante de la etiqueta.
-                           Los de un solo protocolo van pegados a él con numeral: https:443#FW-0142
   --ports <a,b>            Puertos de destino sin protocolo (8080). Si coinciden con el puerto
                            habitual de un protocolo (53 con dns), se muestran junto a ese
   --bidirectional          La comunicación va en ambos sentidos
@@ -257,7 +255,6 @@ existe, se completa con lo indicado.`,
       label: { type: 'string', short: 'l' },
       description: { type: 'string', short: 'd' },
       protocols: { type: 'string', short: 'p' },
-      refs: { type: 'string' },
       ports: { type: 'string' },
       bidirectional: { type: 'boolean' },
       'back-label': { type: 'string' },
@@ -278,7 +275,6 @@ existe, se completa con lo indicado.`,
           to: pos[1]!,
           label: str(v.label),
           description: str(v.description),
-          refs: list(v.refs as string | undefined),
           protocols: list(v.protocols as string | undefined),
           ports: list(v.ports as string | undefined)?.map((p) => {
             const n = Number(p.replace(/^:/, ''));
@@ -321,46 +317,6 @@ El texto admite **negrita**, \`código\`, listas con "-" y saltos de línea.`,
         { view: pos[0]!, text: pos[1], on: str(v.on), at: at ? { x: at[0]!, y: at[1]! } : undefined, tone: str(v.tone), width: num(v.width, 'width'), id: str(v.id), remove: !!v.remove },
         { json: !!v.json },
       );
-    },
-  },
-  threat: {
-    usage: 'threat <dónde> <id> [título]',
-    summary: 'Registra, cambia o quita una amenaza de un elemento o una relación',
-    help: `<dónde> es un elemento (ID o nombre) o una relación (su ID: origen--destino). <id> es el de la
-amenaza en el modelado de amenazas (T-07). Si ya existe ahí, cambia solo lo indicado.
-
-Opciones:
-  --severity <s>           low, medium, high o critical
-  --controls <a,b>         IDs de los controles que la mitigan (C-02,C-05). Cada control se declara
-                           donde se aplica, con "aegon control"
-  --remove                 Quita esa amenaza
-
-El lienzo muestra un escudo con la cantidad de amenazas, en rojo si alguna alta o crítica no tiene control.`,
-    options: { severity: { type: 'string' }, controls: { type: 'string' }, remove: { type: 'boolean' } },
-    run: async (io, pos, v) => {
-      if (pos.length < 2 || pos.length > 3) throw new UsageError('Uso: aegon threat <dónde> <id> [título]');
-      return threat(
-        io,
-        await openWorkspace(io, v),
-        { target: pos[0]!, id: pos[1]!, title: pos[2], severity: oneOf<Risk>(v.severity, RISKS, 'severity'), controls: list(v.controls as string | undefined), remove: !!v.remove },
-        { json: !!v.json },
-      );
-    },
-  },
-  control: {
-    usage: 'control <dónde> <id> [título]',
-    summary: 'Declara, cambia o quita un control de seguridad donde se aplica',
-    help: `<dónde> es el elemento (ID o nombre) o la relación (su ID: origen--destino) donde el control se
-aplica: el firewall, la regla, el equipo. <id> es el del control (C-02); las amenazas lo apuntan
-con "aegon threat ... --controls C-02", estén donde estén. El mismo control puede declararse en
-varios lugares.
-
-Opciones:
-  --remove                 Quita ese control de ahí`,
-    options: { remove: { type: 'boolean' } },
-    run: async (io, pos, v) => {
-      if (pos.length < 2 || pos.length > 3) throw new UsageError('Uso: aegon control <dónde> <id> [título]');
-      return control(io, await openWorkspace(io, v), { target: pos[0]!, id: pos[1]!, title: pos[2], remove: !!v.remove }, { json: !!v.json });
     },
   },
   layout: {

@@ -5620,26 +5620,6 @@ const FinOps = object({
 * lienzo y se listan aparte, para no perderlos ni inventarlos.
 */
 const Pending = array(string().min(1));
-/**
-* Identificadores visibles de algo que vive fuera del modelo: el flujo de un modelado de amenazas
-* (`F-03`), una regla de firewall (`FW-0142`), un ticket. Van delante de la etiqueta de la flecha.
-*/
-const Refs = array(string().min(1).max(40));
-/** Un control de seguridad, declarado donde se aplica (el firewall, la regla, el equipo). */
-const Control = object({
-	/** ID del control en el modelado de amenazas (`C-02`). */
-	id: string().min(1).max(40),
-	title: string().min(1)
-});
-/** Una amenaza identificada sobre un elemento o una relación. */
-const Threat = object({
-	/** ID de la amenaza en el modelado de amenazas (`T-07`). */
-	id: string().min(1).max(40),
-	title: string().min(1),
-	severity: Risk.optional(),
-	/** IDs de los controles que la mitigan: cada uno está en `controls` de algún elemento o relación. */
-	controls: array(string().min(1)).optional()
-});
 /** Zona de confianza de un nodo o un grupo (`Restringida`, `DMZ`): se ve en el título del marco. */
 const Zone = string().min(1).max(60);
 const baseElement = {
@@ -5659,10 +5639,6 @@ const baseElement = {
 	status: Status.optional(),
 	/** Datos de este elemento que todavía faltan definir. */
 	pending: Pending.optional(),
-	/** Amenazas identificadas sobre este elemento (del modelado de amenazas). */
-	threats: array(Threat).optional(),
-	/** Controles de seguridad que se aplican acá. */
-	controls: array(Control).optional(),
 	tags: array(string()).optional(),
 	links: array(Link).optional(),
 	owner: string().optional(),
@@ -5939,16 +5915,13 @@ const POLICIES = [
 const Policy = _enum(POLICIES);
 /**
 * Un protocolo de una relación con lo que hace falta decir de él: los puertos de destino por los
-* que va, si no es la de la relación, su política (`policy`, con `when` para la condición) y los
-* identificadores que son solo suyos (`refs`).
+* que va y, si no es la de la relación, su política (`policy`, con `when` para la condición).
 */
 const ProtocolUse = object({
 	id: string().min(1),
 	ports: array(Port).min(1).optional(),
 	policy: Policy.optional(),
-	when: string().min(1).optional(),
-	/** Identificadores de este protocolo en particular (la regla de firewall que lo abre). */
-	refs: Refs.optional()
+	when: string().min(1).optional()
 });
 const Protocols = array(union([string().min(1), ProtocolUse]));
 /**
@@ -5964,8 +5937,6 @@ const Relation = object({
 	id: Id,
 	from: Id,
 	to: Id,
-	/** Identificadores visibles del flujo (`F-03`, `FW-0142`): van delante de la etiqueta. */
-	refs: Refs.optional(),
 	label: string().optional(),
 	description: string().optional(),
 	/**
@@ -5995,10 +5966,6 @@ const Relation = object({
 	status: Status.optional(),
 	/** Datos del flujo que todavía faltan definir (`Puerto por confirmar`). */
 	pending: Pending.optional(),
-	/** Amenazas identificadas sobre este flujo. */
-	threats: array(Threat).optional(),
-	/** Controles de seguridad que se aplican en este flujo. */
-	controls: array(Control).optional(),
 	tags: array(string()).optional(),
 	properties: Properties.optional(),
 	extensions: Extensions.optional()
@@ -6652,6 +6619,11 @@ function isProductionEnvironment(model, env) {
 /** Relaciones de red que tocan algún elemento de despliegue. */
 function isNetworkRelation(model, rel) {
 	return [model.elements[rel.from], model.elements[rel.to]].some((e) => !!e && isDeploymentKind(e.kind));
+}
+/** Cómo se lee la zona de confianza de un marco: `Zona Restringida` (sin repetir "zona"). */
+function zoneLabel(zone) {
+	const text = zone.trim();
+	return /^zona\b/i.test(text) ? text : `Zona ${text}`;
 }
 //#endregion
 //#region packages/core/src/catalog/index.ts
@@ -8330,8 +8302,7 @@ function relationChannels(rel) {
 		id: p.id,
 		ports: [...p.ports ?? []],
 		...p.policy ? { policy: p.policy } : {},
-		...p.when ? { when: p.when } : {},
-		...p.refs?.length ? { refs: [...p.refs] } : {}
+		...p.when ? { when: p.when } : {}
 	});
 	const plain = channels.filter((_, i) => typeof entries[i] === "string");
 	let loose = [...new Set(rel.ports ?? [])];
@@ -8370,9 +8341,8 @@ function carriesTraffic(rel) {
 }
 /**
 * Protocolos y puertos de un sentido de una relación (`way`: la relación o su `back`), un renglón
-* por cada protocolo con puertos o con identificadores propios; los que no tienen ni uno ni otro y
-* comparten política van juntos. Cada renglón lleva su marca cuando su política no es la de la
-* flecha (`look`, ver `relationPolicy`).
+* por cada protocolo con puertos; los que no tienen puerto y comparten política van juntos. Cada
+* renglón lleva su marca cuando su política no es la de la flecha (`look`, ver `relationPolicy`).
 */
 function relationTechRows(way, inherited = way.policy ?? "allowed", look = relationPolicy(way)) {
 	const channels = relationChannels(way);
@@ -8385,8 +8355,7 @@ function relationTechRows(way, inherited = way.policy ?? "allowed", look = relat
 	};
 	const sameMark = (a, b) => a?.policy === b?.policy && a?.when === b?.when;
 	const rows = [];
-	const own = (c) => c.ports.length > 0 || !!c.refs?.length;
-	for (const c of channels.filter((c) => c.id && !own(c))) {
+	for (const c of channels.filter((c) => c.id && !c.ports.length)) {
 		const mark = markOf(c);
 		const row = rows.find((r) => sameMark(r.mark, mark));
 		if (row) row.text += `, ${channelText(c)}`;
@@ -8395,25 +8364,32 @@ function relationTechRows(way, inherited = way.policy ?? "allowed", look = relat
 			...mark ? { mark } : {}
 		});
 	}
-	for (const c of channels.filter(own)) {
+	for (const c of channels.filter((c) => c.ports.length)) {
 		const mark = markOf(c);
 		rows.push({
 			text: channelText(c),
-			...mark ? { mark } : {},
-			...c.refs?.length ? { refs: c.refs } : {}
+			...mark ? { mark } : {}
 		});
 	}
 	return rows;
 }
-/** Un renglón en texto plano: "Syslog :514 (deshabilitado)", "HTTPS :443 (FW-0142)". */
+/** Un renglón en texto plano: "HTTPS :443", "Syslog :514 (deshabilitado)". */
 function techRowText(row) {
-	const extra = [...row.refs ?? [], ...row.mark ? [techMarkText(row.mark)] : []];
-	return extra.length ? `${row.text} (${extra.join(", ")})` : row.text;
+	return row.mark ? `${row.text} (${techMarkText(row.mark)})` : row.text;
 }
 /** Cómo se dice la marca de un renglón en texto plano: "denegado", "opcional", "si hay ventana". */
 function techMarkText(mark) {
 	const word = POLICY_LABEL[mark.policy].toLowerCase();
 	return mark.when ? mark.policy === "conditional" ? mark.when : `${word}: ${mark.when}` : word;
+}
+/**
+* Lo que la etiqueta de la flecha escribe al lado de un protocolo con política propia: su condición
+* si es condicional y, si no, la palabra sola ("deshabilitado"; el motivo queda en el detalle). De
+* uno denegado no escribe nada: lo dice el ⊘ que lleva delante.
+*/
+function techNote(mark) {
+	if (!mark || mark.policy === "denied") return "";
+	return mark.policy === "conditional" ? techMarkText(mark) : POLICY_LABEL[mark.policy].toLowerCase();
 }
 /**
 * Protocolos y puertos de una relación, un renglón por cada protocolo con puertos ("DNS :53",
@@ -9423,6 +9399,29 @@ function removeEntry(model, key, id, kind) {
 function interfacesOf(el) {
 	return el && (el.kind === "node" || el.kind === "infra") ? el.interfaces ?? [] : [];
 }
+/**
+* Equipo por cuyas interfaces sale a la red un elemento: él mismo si las tiene o, si no, el más
+* cercano de los que lo contienen (la VM donde corre una instancia). Null si ninguno las tiene.
+*/
+function networkHost(model, id) {
+	if (interfacesOf(model.elements[id]).length) return id;
+	return ancestorsOf(model, id).find((a) => interfacesOf(a).length)?.id ?? null;
+}
+/**
+* Redes en las que un equipo está por una interfaz: la de cada interfaz y, si esa es una subred,
+* las redes que la contienen (la VPC de la subred), porque dentro de ellas el tráfico tampoco sale.
+*/
+function pluggedNetworks(model, host) {
+	const out = new Set();
+	for (const iface of interfacesOf(model.elements[host])) {
+		out.add(iface.network);
+		for (const a of ancestorsOf(model, iface.network)) {
+			if (a.kind !== "node" || a.node.type !== "network" && a.node.type !== "subnet") break;
+			out.add(a.id);
+		}
+	}
+	return out;
+}
 /** IPv4 como número, o null si el texto no es una (`10.20.10.5`; acepta el prefijo `/24` detrás). */
 function parseIpv4(text) {
 	const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?:\/\d{1,2})?$/.exec(text.trim());
@@ -9460,11 +9459,11 @@ function nextInterfaceName(interfaces) {
 	while (taken.has(`${prefix}${n}`)) n++;
 	return `${prefix}${n}`;
 }
-/** Avisos sobre las interfaces de red: redes que no existen, direcciones fuera de su red y rutas dudosas. */
 /** Puerta de enlace por defecto de una red (`node.gateway`). */
 function networkGateway(el) {
 	return el?.kind === "node" ? el.node.gateway : void 0;
 }
+/** Avisos sobre las interfaces de red: redes que no existen, direcciones fuera de su red y rutas dudosas. */
 function interfaceDiagnostics(model) {
 	const out = [];
 	for (const el of sortedValues(model.elements)) {
@@ -9561,6 +9560,10 @@ function interfaceDiagnostics(model) {
 * Una denegación entre dos cosas (dos redes, dos zonas, dos equipos) vale para todo lo que tienen
 * adentro: si además hay un flujo abierto entre algo de un lado y algo del otro, uno de los dos está
 * mal y se avisa. Sin protocolos, la denegación niega todo; con protocolos, solo esos.
+*
+* Un equipo con interfaces en varias redes está en todas ellas, no solo en la que lo contiene: lo
+* que habla con algo de una red en la que tiene una interfaz va por esa interfaz, dentro de esa
+* red, y no es tránsito desde la red de la que cuelga.
 */
 const isOpen = (policy) => policy !== "denied" && policy !== "disabled";
 /** Los sentidos de una relación: la ida y, si es bidireccional, la vuelta (con lo suyo o lo mismo que la ida). */
@@ -9590,6 +9593,31 @@ function policyDiagnostics(model) {
 		let set = within.get(id);
 		if (!set) within.set(id, set = new Set([id, ...ancestorsOf(model, id).map((a) => a.id)]));
 		return set;
+	};
+	const plugs = new Map();
+	const plugOf = (id) => {
+		let plug = plugs.get(id);
+		if (plug === void 0) {
+			const host = networkHost(model, id);
+			plugs.set(id, plug = host ? {
+				host,
+				networks: pluggedNetworks(model, host)
+			} : null);
+		}
+		return plug;
+	};
+	/**
+	* ¿El tráfico entre `a` y `b` va por una red que comparten, sin cruzar `bound` (el lado de `a`
+	* en la denegación)? Vale cuando el equipo de `a` tiene una interfaz en una red donde también
+	* está `b`. No vale si lo denegado es el propio equipo (por la interfaz que sea, sigue siendo
+	* él) ni si esa red está dentro de lo denegado.
+	*/
+	const lateral = (a, b, bound) => {
+		const plug = plugOf(a);
+		if (!plug || plug.host === bound || !scopeOf(plug.host).has(bound)) return false;
+		const there = new Set([...scopeOf(b), ...plugOf(b)?.networks ?? []]);
+		for (const network of plug.networks) if (there.has(network) && !scopeOf(network).has(bound)) return true;
+		return false;
 	};
 	const denials = [];
 	for (const rel of relations) {
@@ -9631,6 +9659,7 @@ function policyDiagnostics(model) {
 				if (denial.rel.id === rel.id || reported.has(denial.rel.id)) continue;
 				if (!scopeOf(way.from).has(denial.from) || !scopeOf(way.to).has(denial.to)) continue;
 				if (way.from === denial.from && way.to === denial.to) continue;
+				if (lateral(way.from, way.to, denial.from) || lateral(way.to, way.from, denial.to)) continue;
 				if (!(denial.all || open.some((c) => c.id && denial.protocols.has(c.id) || c.ports.some((p) => denial.ports.has(p))))) continue;
 				reported.add(denial.rel.id);
 				const a = model.elements[denial.from];
@@ -9644,114 +9673,6 @@ function policyDiagnostics(model) {
 				});
 			}
 		}
-	}
-	return out;
-}
-//#endregion
-//#region packages/core/src/security/index.ts
-/** Severidad de una amenaza, como se dice de ella: "alta", "crítica". */
-const SEVERITY_LABEL = {
-	low: "Baja",
-	medium: "Media",
-	high: "Alta",
-	critical: "Crítica"
-};
-/** Una amenaza alta o crítica que no tiene ningún control: lo que el lienzo marca en rojo. */
-function isOpenThreat(threat) {
-	return (threat.severity === "high" || threat.severity === "critical") && !threat.controls?.length;
-}
-/** Escudo de algo, o `undefined` si no tiene amenazas ni controles. */
-function shieldOf(entity) {
-	const threats = entity.threats?.length ?? 0;
-	const controls = entity.controls?.length ?? 0;
-	if (!threats && !controls) return void 0;
-	return {
-		threats,
-		controls,
-		open: !!entity.threats?.some(isOpenThreat)
-	};
-}
-/** Cómo se lee la zona de confianza de un marco: `Zona Restringida` (sin repetir "zona"). */
-function zoneLabel(zone) {
-	const text = zone.trim();
-	return /^zona\b/i.test(text) ? text : `Zona ${text}`;
-}
-function securedEntities(model) {
-	const out = [];
-	for (const el of sortedValues(model.elements)) out.push({
-		entity: {
-			type: "element",
-			id: el.id
-		},
-		name: el.name,
-		value: el
-	});
-	for (const rel of sortedValues(model.relations)) out.push({
-		entity: {
-			type: "relation",
-			id: rel.id
-		},
-		name: `${model.elements[rel.from]?.name ?? rel.from} → ${model.elements[rel.to]?.name ?? rel.to}`,
-		value: rel
-	});
-	return out;
-}
-/**
-* Los controles del modelo por ID. Un control se declara donde se aplica (el firewall, la regla, la
-* VM) y una amenaza de cualquier parte del modelo puede apuntarlo; el mismo ID puede estar en
-* varios lugares cuando el control se aplica en todos.
-*/
-function controlIndex(model) {
-	const index = new Map();
-	for (const { entity, name, value } of securedEntities(model)) for (const control of value.controls ?? []) {
-		const uses = index.get(control.id) ?? [];
-		uses.push({
-			control,
-			entity,
-			name
-		});
-		index.set(control.id, uses);
-	}
-	return index;
-}
-/** Todas las amenazas del modelo, en orden: las de los elementos y las de las relaciones. */
-function findThreats(model) {
-	const controls = controlIndex(model);
-	const out = [];
-	for (const { entity, name, value } of securedEntities(model)) for (const threat of value.threats ?? []) {
-		const ids = threat.controls ?? [];
-		out.push({
-			entity,
-			name,
-			id: threat.id,
-			title: threat.title,
-			...threat.severity ? { severity: threat.severity } : {},
-			controls: [...ids],
-			missing: ids.filter((id) => !controls.has(id)),
-			open: isOpenThreat(threat)
-		});
-	}
-	return out;
-}
-/**
-* Avisos de trazabilidad: una amenaza que apunta a un control que nadie declara, y una amenaza alta
-* o crítica que no tiene ningún control. Son avisos: el modelo sigue valiendo.
-*/
-function securityDiagnostics(model) {
-	const out = [];
-	for (const t of findThreats(model)) {
-		for (const id of t.missing) out.push({
-			severity: "warning",
-			code: "threat-control-missing",
-			message: `La amenaza ${t.id} de "${t.name}" apunta al control "${id}", que ningún elemento ni relación declara en \`controls\``,
-			entity: t.entity
-		});
-		if (t.open) out.push({
-			severity: "warning",
-			code: "threat-uncontrolled",
-			message: `La amenaza ${t.id} de "${t.name}" es ${SEVERITY_LABEL[t.severity].toLowerCase()} y no tiene ningún control`,
-			entity: t.entity
-		});
 	}
 	return out;
 }
@@ -9869,7 +9790,6 @@ function validateModel(model) {
 	}
 	out.push(...interfaceDiagnostics(model));
 	out.push(...policyDiagnostics(model));
-	out.push(...securityDiagnostics(model));
 	const pairs = new Map();
 	for (const rel of sortedValues(model.relations)) {
 		const entity = {
@@ -10108,7 +10028,7 @@ function validateModel(model) {
 	});
 	return out;
 }
-const NOTE_CHAR_W = 6.45;
+const NOTE_CHAR_W$1 = 6.45;
 const NOTE_LINE_H = 17;
 const NOTE_PAD_W = 22;
 const NOTE_PAD_H = 16;
@@ -10126,7 +10046,7 @@ function notePosition(view, note) {
 /** Tamaño aproximado de una nota tal como la dibuja el lienzo. */
 function noteSize(note) {
 	const w = Math.min(560, Math.max(120, note.w ?? 220));
-	const perLine = Math.max(1, Math.floor((w - NOTE_PAD_W) / NOTE_CHAR_W));
+	const perLine = Math.max(1, Math.floor((w - NOTE_PAD_W) / NOTE_CHAR_W$1));
 	let lines = 0;
 	for (const paragraph of note.text.split("\n")) {
 		let current = 0;
@@ -10923,8 +10843,7 @@ function techBlock(rows) {
 	return {
 		tech: rows.map(techRowText).join(" · "),
 		techLines: shown.map((r) => r.text),
-		...shown.some((r) => r.mark) ? { marks: shown.map((r) => r.mark) } : {},
-		...shown.some((r) => r.refs) ? { lineRefs: shown.map((r) => r.refs) } : {}
+		...shown.some((r) => r.mark) ? { marks: shown.map((r) => r.mark) } : {}
 	};
 }
 /**
@@ -10950,14 +10869,11 @@ function edgeLabelParts(edge) {
 		...techBlock(relationTechRows(returning, inherited, look))
 	} : void 0;
 	const pending = single ? pendingText(rel.pending) : "";
-	const shield = single ? shieldOf(rel) : void 0;
 	return {
 		label,
 		...main,
 		...single && rel.when ? { when: rel.when } : {},
 		...pending ? { pending } : {},
-		...single && rel.refs?.length ? { refs: rel.refs } : {},
-		...shield ? { shield } : {},
 		...back ? { back } : {}
 	};
 }
@@ -10988,33 +10904,50 @@ function wrapText(text, maxChars) {
 }
 /** El reloj que va delante de un pendiente. */
 const PENDING_ICON_W = 14;
-const REF_CHAR_W = 5.8;
-const REF_PAD_W = 9;
-const REF_GAP = 4;
-const REFS_LINE_H = 17;
-const refWidth = (ref) => ref.length * REF_CHAR_W + REF_PAD_W;
-const shieldWidth = (mark) => 21 + String(mark.threats || mark.controls).length * REF_CHAR_W;
-/** Renglones y ancho que ocupan los chips de una etiqueta (identificadores y escudo). */
-function chipsRow(refs, shield, inner) {
-	const widths = [...(refs ?? []).map(refWidth), ...shield ? [shieldWidth(shield)] : []];
-	if (!widths.length) return {
-		lines: 0,
-		width: 0
-	};
-	let lines = 1;
+/** Separación entre las piezas de un renglón de protocolo (`.tech`). */
+const TECH_GAP = 4;
+/** Lo que dice la política de un protocolo va en Inter cursiva de 10 px. */
+const NOTE_CHAR_W = 5.4;
+/**
+* Renglones y ancho de un renglón de protocolo tal como lo dibuja el lienzo. Son dos piezas: el
+* protocolo con sus puertos (`⊘ [SSH :22]`) y lo que dice su política (`deshabilitado`, o la
+* condición). Si no entran juntas, la segunda baja de renglón; la que sola no entra se parte por
+* sus espacios.
+*/
+function techRow(line, mark, inner) {
+	const note = techNote(mark);
+	const pieces = [{
+		text: `${mark?.policy === "denied" ? "⊘ " : ""}[${line}]`,
+		char: TECH_CHAR_W
+	}, ...note ? [{
+		text: note,
+		char: NOTE_CHAR_W
+	}] : []];
+	let lines = 0;
 	let current = 0;
 	let widest = 0;
-	for (const w of widths) {
-		const next = current ? current + REF_GAP + w : w;
-		if (current && next > inner) {
-			widest = Math.max(widest, current);
-			lines += 1;
-			current = w;
-		} else current = next;
+	const close = () => {
+		if (!current) return;
+		lines += 1;
+		widest = Math.max(widest, current);
+		current = 0;
+	};
+	for (const piece of pieces) {
+		const w = piece.text.length * piece.char;
+		if (w > inner) {
+			close();
+			lines += wrapText(piece.text, Math.floor(inner / piece.char)).lines;
+			widest = inner;
+			continue;
+		}
+		if (current && current + TECH_GAP + w > inner) close();
+		current = current ? current + TECH_GAP + w : w;
 	}
+	close();
 	return {
 		lines,
-		width: Math.min(inner, Math.max(widest, current))
+		width: widest,
+		height: lines * TECH_LINE_H
 	};
 }
 /** Lo que suma la flechita de sentido delante de la etiqueta de cada lado. */
@@ -11024,22 +10957,23 @@ const LABEL_STACK_GAP = 5;
 /** Tamaño aproximado de un bloque de etiqueta tal como lo dibuja el lienzo (null si está vacío). */
 function edgeLabelBlockSize(block, arrow = false) {
 	if (!block) return null;
-	const { label, techLines, marks, when, pending, refs, lineRefs, shield } = block;
-	if (!label && !techLines.length && !when && !pending && !refs?.length && !shield) return null;
+	const { label, techLines, marks, when, pending } = block;
+	if (!label && !techLines.length && !when && !pending) return null;
 	const inner = 182 - (arrow ? LABEL_ARROW_W : 0);
 	const main = label ? wrapText(label, Math.floor(inner / LABEL_CHAR_W)) : {
 		lines: 0,
 		longest: 0
 	};
 	const sub = {
-		lines: 0,
-		longest: 0
+		width: 0,
+		height: 0,
+		wrapped: false
 	};
 	techLines.forEach((line, i) => {
-		const mark = marks?.[i];
-		const wrapped = wrapText([!mark ? `[${line}]` : mark.policy === "denied" ? `⊘ [${line}]` : `[${line}] ${techMarkText(mark)}`, ...lineRefs?.[i] ?? []].join(" "), Math.floor(inner / TECH_CHAR_W));
-		sub.lines += wrapped.lines;
-		sub.longest = Math.max(sub.longest, wrapped.longest);
+		const row = techRow(line, marks?.[i], inner);
+		sub.width = Math.max(sub.width, row.width);
+		sub.height += row.height;
+		sub.wrapped ||= row.lines > 1;
 	});
 	const note = when ? wrapText(when, Math.floor(inner / LABEL_CHAR_W)) : {
 		lines: 0,
@@ -11049,9 +10983,8 @@ function edgeLabelBlockSize(block, arrow = false) {
 		lines: 0,
 		longest: 0
 	};
-	const chips = chipsRow(refs, shield, inner);
-	const width = Math.min(LABEL_MAX_W, Math.max(main.longest * LABEL_CHAR_W, note.longest * LABEL_CHAR_W, todo.lines ? todo.longest * LABEL_CHAR_W + PENDING_ICON_W : 0, sub.longest * TECH_CHAR_W, chips.width) + LABEL_PAD_W + (arrow ? LABEL_ARROW_W : 0));
-	const height = (main.lines + note.lines + todo.lines) * LABEL_LINE_H + sub.lines * TECH_LINE_H + chips.lines * REFS_LINE_H + LABEL_PAD_H;
+	const width = sub.wrapped ? LABEL_MAX_W : Math.min(LABEL_MAX_W, Math.max(main.longest * LABEL_CHAR_W, note.longest * LABEL_CHAR_W, todo.lines ? todo.longest * LABEL_CHAR_W + PENDING_ICON_W : 0, sub.width) + LABEL_PAD_W + (arrow ? LABEL_ARROW_W : 0));
+	const height = (main.lines + note.lines + todo.lines) * LABEL_LINE_H + sub.height + LABEL_PAD_H;
 	return {
 		width: Math.ceil(width),
 		height: Math.ceil(height)
@@ -12377,17 +12310,7 @@ function datacenterNetwork() {
 					network: "vlan-sucursales",
 					pending: ["IP por asignar"]
 				}
-			],
-			threats: [{
-				id: "T-07",
-				title: "Movimiento lateral entre redes a través de la sonda",
-				severity: "high",
-				controls: ["C-02", "C-05"]
-			}],
-			controls: [{
-				id: "C-02",
-				title: "Sin ruteo entre interfaces: forwarding, bridge y NAT deshabilitados"
-			}]
+			]
 		}),
 		el({
 			id: "fw-perimetral",
@@ -12395,11 +12318,7 @@ function datacenterNetwork() {
 			name: "Firewall perimetral",
 			parent: "vlan-gestion",
 			infra: { type: "firewall" },
-			addresses: ["10.50.10.1"],
-			controls: [{
-				id: "C-05",
-				title: "Única entrada de administración, solo con un cambio aprobado"
-			}]
+			addresses: ["10.50.10.1"]
 		}),
 		el({
 			id: "consola-monitoreo",
@@ -12437,21 +12356,13 @@ function datacenterNetwork() {
 			id: "equipo-redes--fw-perimetral",
 			from: "equipo-redes",
 			to: "fw-perimetral",
-			refs: ["F-01"],
 			label: "Administra la sonda",
 			protocols: [{
 				id: "https",
-				ports: [8443],
-				refs: ["FW-0142"]
+				ports: [8443]
 			}],
 			policy: "conditional",
-			when: "Solo con un cambio aprobado",
-			threats: [{
-				id: "T-02",
-				title: "Administración sin un cambio aprobado",
-				severity: "medium",
-				controls: ["C-05"]
-			}]
+			when: "Solo con un cambio aprobado"
 		}),
 		rel({
 			id: "fw-perimetral--sonda-monitoreo",
@@ -12481,12 +12392,10 @@ function datacenterNetwork() {
 			id: "sonda-monitoreo--cajeros",
 			from: "sonda-monitoreo",
 			to: "cajeros",
-			refs: ["F-03"],
 			label: "Consulta el estado",
 			protocols: [{
 				id: "snmp",
-				ports: [161],
-				refs: ["FW-0150"]
+				ports: [161]
 			}, {
 				id: "ssh",
 				ports: [22],
@@ -12780,7 +12689,6 @@ function analyzeModel(model, options = {}) {
 	const missingProtocols = findMissingProtocols(model);
 	const hotspots = findHotspots(model).slice(0, options.hotspotLimit ?? 10);
 	const pending = findPending(model);
-	const threats = findThreats(model);
 	return {
 		summary: {
 			elements: Object.keys(model.elements).length,
@@ -12792,17 +12700,14 @@ function analyzeModel(model, options = {}) {
 			cycles: cycles.length,
 			missingProtocols: missingProtocols.length,
 			hotspots: hotspots.length,
-			pending: pending.length,
-			threats: threats.length,
-			openThreats: threats.filter((t) => t.open).length
+			pending: pending.length
 		},
 		violations,
 		orphans,
 		cycles,
 		missingProtocols,
 		hotspots,
-		pending,
-		threats
+		pending
 	};
 }
 /** Reglas de estilo de C4 que el modelo admite pero conviene evitar. */
@@ -13157,18 +13062,10 @@ function withPolicy(label, relations) {
 	const text = [label, when ? `(${when})` : ""].filter(Boolean).join(" ");
 	return policy === "allowed" ? text : [`[${POLICY_LABEL[policy]}]`, text].filter(Boolean).join(" ");
 }
-/**
-* Los identificadores visibles de una relación van delante de lo que hace: `F-03, FW-0142: Consulta
-* el estado`. Solo cuando la línea es esa relación sola.
-*/
-function withRefs(label, relations) {
-	const refs = relations.length === 1 ? relations[0].refs ?? [] : [];
-	return refs.length ? [refs.join(", "), label].filter(Boolean).join(": ") : label;
-}
 /** Etiqueta de una relación del lienzo; las implícitas resumen las relaciones que agrupan. */
 function edgeLabel(edge) {
 	const labels = [...new Set(edge.relations.map((r) => r.label).filter((l) => !!l))];
-	if (!edge.implied) return withPolicy(withRefs(labels[0] ?? "", edge.relations), edge.relations);
+	if (!edge.implied) return withPolicy(labels[0] ?? "", edge.relations);
 	if (labels.length <= 2) return withPolicy(labels.join(" / "), edge.relations);
 	return withPolicy(`${labels.slice(0, 2).join(" / ")} +${labels.length - 2}`, edge.relations);
 }
@@ -13591,7 +13488,7 @@ function toStructurizr(model, viewId) {
 			rel.status === "planned" ? "Planificado" : "",
 			...rel.tags ?? []
 		].filter(Boolean);
-		const args = [q(withPolicy(withRefs(rel.label ?? rel.description ?? "", [rel]), [rel])), q(protocolsText([rel]))];
+		const args = [q(withPolicy(rel.label ?? rel.description ?? "", [rel])), q(protocolsText([rel]))];
 		if (tags.length) args.push(q(tags.join(",")));
 		out.push(`    ${a(rel.from)} -> ${a(rel.to)} ${args.join(" ")}`);
 	}
@@ -13693,7 +13590,7 @@ function deploymentBlocks(model, a, emitted) {
 			if (![r.from, r.to].map((id) => model.elements[id]).some((e) => e && (e.kind === "node" || e.kind === "infra" || e.kind === "instance"))) return false;
 			return [r.from, r.to].every((id) => placed.has(id));
 		});
-		for (const r of rels) block.push(`      ${alias(r.from)} -> ${alias(r.to)} ${q(withPolicy(withRefs(r.label ?? r.description ?? "", [r]), [r]))} ${q(protocolsText([r]))}`);
+		for (const r of rels) block.push(`      ${alias(r.from)} -> ${alias(r.to)} ${q(withPolicy(r.label ?? r.description ?? "", [r]))} ${q(protocolsText([r]))}`);
 		lines.push("", `    deploymentEnvironment ${q(env.name)} {`, ...block, "    }");
 	}
 	return {
@@ -14218,10 +14115,9 @@ function lint(io, ws, opts) {
 	section("Relaciones sin protocolo", analysis.missingProtocols.map((m) => `· ${m.name} (${m.relation})${m.suggestions.length ? ` → sugeridos: ${m.suggestions.join(", ")}` : ""}`));
 	section("Hotspots de riesgo", analysis.hotspots.map((h) => `· ${h.name} (${h.id}): ${h.reasons.join(", ")}${h.dependents.length ? ` — lo usan ${h.dependents.map(name).join(", ")}` : ""}`));
 	section("Pendientes de definir", analysis.pending.map((p) => `◷ ${p.name}: ${p.text} (${p.entity.id})`));
-	section("Amenazas", analysis.threats.map((t) => `${t.open ? "!" : "·"} ${t.id}${t.severity ? ` [${SEVERITY_LABEL[t.severity].toLowerCase()}]` : ""} ${t.title} (${t.name}) · ${t.controls.length ? `controles ${t.controls.join(", ")}` : "sin control"}`));
 	const s = analysis.summary;
 	const c = countBySeverity(violations);
-	io.stdout(`\n${ok ? "✓" : "✗"} ${plural(c.errors, "error", "errores")} · ${plural(c.warnings, "aviso", "avisos")} · huérfanos ${s.orphans} · ciclos ${s.cycles} · sin protocolo ${s.missingProtocols} · hotspots ${s.hotspots}${s.pending ? ` · pendientes ${s.pending}` : ""}${s.threats ? ` · amenazas ${s.threats}${s.openThreats ? ` (${s.openThreats} sin control)` : ""}` : ""}\n`);
+	io.stdout(`\n${ok ? "✓" : "✗"} ${plural(c.errors, "error", "errores")} · ${plural(c.warnings, "aviso", "avisos")} · huérfanos ${s.orphans} · ciclos ${s.cycles} · sin protocolo ${s.missingProtocols} · hotspots ${s.hotspots}${s.pending ? ` · pendientes ${s.pending}` : ""}\n`);
 	return ok ? 0 : 1;
 }
 //#endregion
@@ -21023,11 +20919,7 @@ Dónde y cómo corre el software en cada ambiente (C4 deployment):
 - **Lo que no se sabe se marca, no se inventa**: \`pending: [ VLAN ID por confirmar ]\` en un elemento,
   una relación o una interfaz. Aegon lo muestra en el lienzo y lo lista en \`lint\`. Al definir el
   dato, quitá el texto.
-- **Trazabilidad**: \`refs: [ F-03, FW-0142 ]\` en una relación (o en uno de sus protocolos) son los IDs
-  con los que el flujo se conoce afuera: el del modelado de amenazas, la regla del firewall.
-  \`threats\` (\`{ id, title, severity, controls }\`) y \`controls\` (\`{ id, title }\`) van en el elemento
-  o la relación donde caen, y \`zone\` es la zona de confianza de una red o un grupo. Usá los IDs y
-  los títulos de la fuente; no inventes amenazas ni controles.
+- \`zone\` (en \`node\` y \`group\`) es la zona de confianza de una red o un grupo: \`zone: Restringida\`.
 - \`interfaces\` (en \`node\` e \`infra\`): un equipo que está en varias redes lleva una interfaz por red,
   \`{ name: eth1, network: <nodo red o subred>, address, gateway }\`. \`gateway\` va solo en la interfaz
   por la que sale; sin él, esa interfaz solo ve su red. No la modeles como un elemento aparte unido
@@ -21179,8 +21071,6 @@ const ORDER = {
 		"resource",
 		"owner",
 		"tags",
-		"threats",
-		"controls",
 		"links",
 		"environments",
 		"finops",
@@ -21193,7 +21083,6 @@ const ORDER = {
 		"id",
 		"from",
 		"to",
-		"refs",
 		"label",
 		"description",
 		"protocols",
@@ -21205,8 +21094,6 @@ const ORDER = {
 		"calls",
 		"status",
 		"pending",
-		"threats",
-		"controls",
 		"tags",
 		"properties",
 		"extensions"
@@ -21220,16 +21107,8 @@ const ORDER = {
 		"id",
 		"ports",
 		"policy",
-		"when",
-		"refs"
+		"when"
 	],
-	threat: [
-		"id",
-		"title",
-		"severity",
-		"controls"
-	],
-	control: ["id", "title"],
 	view: [
 		"id",
 		"name",
@@ -21384,8 +21263,6 @@ function canonicalElement(el, environments = []) {
 	if ("node" in el && el.node) value.node = ordered(el.node, ORDER.node);
 	if ("instance" in el && el.instance) value.instance = ordered(el.instance, ORDER.instance);
 	if ("interfaces" in el && el.interfaces) value.interfaces = el.interfaces.map((i) => ordered(i, ORDER.interface));
-	if (el.threats) value.threats = el.threats.map((t) => ordered(t, ORDER.threat));
-	if (el.controls) value.controls = el.controls.map((c) => ordered(c, ORDER.control));
 	if (el.links) value.links = el.links.map((l) => ordered(l, ORDER.link));
 	if (el.properties) value.properties = orderedRecord(el.properties, (v) => v);
 	if (el.finops) {
@@ -21404,8 +21281,6 @@ function canonicalRelation(rel) {
 		...rel.back,
 		...rel.back.protocols ? { protocols: protocols(rel.back.protocols) } : {}
 	}, ORDER.back);
-	if (rel.threats) value.threats = rel.threats.map((t) => ordered(t, ORDER.threat));
-	if (rel.controls) value.controls = rel.controls.map((c) => ordered(c, ORDER.control));
 	return ordered(value, ORDER.relation);
 }
 function canonicalView(view) {
@@ -110900,8 +110775,6 @@ function planAddElement(model, input) {
 	if (input.tags?.length) fields.tags = input.tags;
 	if (input.status) fields.status = input.status;
 	if (input.pending?.length) fields.pending = cleanPending(input.pending);
-	if (input.threats?.length) fields.threats = input.threats;
-	if (input.controls?.length) fields.controls = input.controls;
 	if (input.zone?.trim()) {
 		if (kind === "node" || kind === "group") fields.zone = input.zone.trim();
 		else warnings.push("\"zone\" solo aplica a un nodo de despliegue o a un grupo: se ignora");
@@ -111075,13 +110948,10 @@ function normalizeTechnologies(technologies, warnings) {
 * Protocolos de una relación con los IDs del catálogo (`HTTPS` → `https`, `gRPC` → `grpc`). Cada uno
 * puede traer sus puertos pegados con dos puntos y separados con barra (`dns:53`, `ldap:389/636`) y,
 * después de un igual, su política cuando no es la de la relación: `syslog:514=disabled`, `ssh=denied`.
-* Al final, con numeral, los identificadores que son solo de ese protocolo: `https:443#FW-0142`.
 */
 function normalizeProtocols(protocols, warnings) {
 	return protocols.map((entry) => {
-		const [head = "", ...tail] = typeof entry === "string" ? entry.trim().split("#") : [];
-		const refs = cleanPending(typeof entry === "string" ? tail : entry.refs ?? []);
-		const [spec = "", mark] = typeof entry === "string" ? head.split("=") : [];
+		const [spec = "", mark] = typeof entry === "string" ? entry.trim().split("=") : [];
 		const text = typeof entry === "string" ? /^(.+?):([\d/+]+)$/.exec(spec.trim()) : null;
 		const name = typeof entry === "string" ? text ? text[1] : spec.trim() : entry.id;
 		const ports = typeof entry === "string" ? text ? text[2].split(/[/+]/).filter(Boolean).map(Number) : [] : entry.ports ?? [];
@@ -111093,13 +110963,12 @@ function normalizeProtocols(protocols, warnings) {
 		const id = catalogId(PROTOCOLS, name, findProtocol);
 		if (!id) warnings.push(`Protocolo "${name}" fuera del catálogo: se guarda tal cual`);
 		const marked = policy && policy !== "allowed" ? { policy } : {};
-		if (!ports.length && !("policy" in marked) && !when && !refs.length) return id ?? name;
+		if (!ports.length && !("policy" in marked) && !when) return id ?? name;
 		return {
 			id: id ?? name,
 			...ports.length ? { ports: [...new Set(ports)] } : {},
 			...marked,
-			...when ? { when } : {},
-			...refs.length ? { refs } : {}
+			...when ? { when } : {}
 		};
 	});
 }
@@ -111123,9 +110992,6 @@ function planConnect(model, input) {
 	if (input.status) fields.status = input.status;
 	if (input.tags?.length) fields.tags = input.tags;
 	if (input.pending?.length) fields.pending = cleanPending(input.pending);
-	if (input.refs?.length) fields.refs = cleanPending(input.refs);
-	if (input.threats?.length) fields.threats = input.threats;
-	if (input.controls?.length) fields.controls = input.controls;
 	const returning = {};
 	if (input.back?.label) returning.label = input.back.label;
 	if (input.back?.protocols?.length) returning.protocols = normalizeProtocols(input.back.protocols, warnings);
@@ -111250,146 +111116,6 @@ function planNote(model, input) {
 		note
 	};
 }
-/** El elemento o la relación del que se habla: primero por ID exacto, después un elemento por nombre. */
-function resolveSecured(model, ref) {
-	const rel = model.elements[ref] ? void 0 : model.relations[ref];
-	if (rel) {
-		const name = `${model.elements[rel.from]?.name ?? rel.from} → ${model.elements[rel.to]?.name ?? rel.to}`;
-		return {
-			type: "relation",
-			id: rel.id,
-			name,
-			threats: [...rel.threats ?? []],
-			controls: [...rel.controls ?? []]
-		};
-	}
-	const el = resolveRef(sortedValues(model.elements), ref, "elemento");
-	return {
-		type: "element",
-		id: el.id,
-		name: el.name,
-		threats: [...el.threats ?? []],
-		controls: [...el.controls ?? []]
-	};
-}
-function securedOp(target, field, list) {
-	const patch = { [field]: list.length ? list : null };
-	return target.type === "element" ? {
-		type: "element.update",
-		id: target.id,
-		patch
-	} : {
-		type: "relation.update",
-		id: target.id,
-		patch
-	};
-}
-/**
-* Registra, cambia o quita una amenaza de un elemento o una relación (por su ID). Avisa si apunta a
-* un control que nadie declara y si queda alta o crítica sin control.
-*/
-function planThreat(model, input) {
-	const target = resolveSecured(model, input.target);
-	const id = input.id.trim();
-	if (!id) throw new WorkspaceError("invalid-field", "Falta el ID de la amenaza (T-07)");
-	const base = {
-		target: {
-			type: target.type,
-			id: target.id
-		},
-		name: target.name,
-		id,
-		warnings: []
-	};
-	const at = target.threats.findIndex((t) => t.id === id);
-	const prev = at >= 0 ? target.threats[at] : void 0;
-	if (input.remove) {
-		if (!prev) throw new WorkspaceError("not-found", `"${target.name}" no tiene la amenaza "${id}"`);
-		return {
-			...base,
-			op: securedOp(target, "threats", target.threats.filter((_, i) => i !== at)),
-			result: "removed",
-			value: null
-		};
-	}
-	if (input.severity !== void 0 && !RISKS.includes(input.severity)) throw new WorkspaceError("invalid-field", `Severidad inválida "${input.severity}": usá ${RISKS.join(", ")}`);
-	const title = input.title?.trim() || prev?.title;
-	if (!title) throw new WorkspaceError("invalid-field", "Falta el título de la amenaza");
-	const severity = input.severity ?? prev?.severity;
-	const controls = input.controls ? cleanPending(input.controls) : prev?.controls ?? [];
-	const threat = {
-		id,
-		title,
-		...severity ? { severity } : {},
-		...controls.length ? { controls } : {}
-	};
-	const known = controlIndex(model);
-	for (const c of controls) if (!known.has(c)) base.warnings.push(`El control "${c}" todavía no está declarado: sumalo donde se aplica (aegon control <dónde> ${c} "<título>")`);
-	if ((severity === "high" || severity === "critical") && !controls.length) base.warnings.push(`La amenaza ${id} es ${severity === "high" ? "alta" : "crítica"} y no tiene ningún control (--controls)`);
-	if (prev && JSON.stringify(prev) === JSON.stringify(threat)) return {
-		...base,
-		op: null,
-		result: "unchanged",
-		value: threat
-	};
-	const next = prev ? target.threats.map((t, i) => i === at ? threat : t) : [...target.threats, threat];
-	return {
-		...base,
-		op: securedOp(target, "threats", next),
-		result: prev ? "updated" : "created",
-		value: threat
-	};
-}
-/** Declara, cambia o quita un control de seguridad en el elemento o la relación donde se aplica. */
-function planControl(model, input) {
-	const target = resolveSecured(model, input.target);
-	const id = input.id.trim();
-	if (!id) throw new WorkspaceError("invalid-field", "Falta el ID del control (C-02)");
-	const base = {
-		target: {
-			type: target.type,
-			id: target.id
-		},
-		name: target.name,
-		id,
-		warnings: []
-	};
-	const at = target.controls.findIndex((c) => c.id === id);
-	const prev = at >= 0 ? target.controls[at] : void 0;
-	if (input.remove) {
-		if (!prev) throw new WorkspaceError("not-found", `"${target.name}" no tiene el control "${id}"`);
-		if ((controlIndex(model).get(id)?.length ?? 0) <= 1) {
-			const orphaned = [...sortedValues(model.elements), ...sortedValues(model.relations)].flatMap((e) => (e.threats ?? []).filter((t) => t.controls?.includes(id)).map((t) => t.id));
-			const ids = [...new Set(orphaned)];
-			if (ids.length) base.warnings.push(`${ids.length === 1 ? `La amenaza ${ids[0]} apunta` : `Las amenazas ${ids.join(", ")} apuntan`} a "${id}", que deja de estar declarado`);
-		}
-		return {
-			...base,
-			op: securedOp(target, "controls", target.controls.filter((_, i) => i !== at)),
-			result: "removed",
-			value: null
-		};
-	}
-	const title = input.title?.trim() || prev?.title || controlIndex(model).get(id)?.[0]?.control.title;
-	if (!title) throw new WorkspaceError("invalid-field", "Falta el título del control");
-	const control = {
-		id,
-		title
-	};
-	if (prev && prev.title === title) return {
-		...base,
-		op: null,
-		result: "unchanged",
-		value: control
-	};
-	const next = prev ? target.controls.map((c, i) => i === at ? control : c) : [...target.controls, control];
-	return {
-		...base,
-		op: securedOp(target, "controls", next),
-		result: prev ? "updated" : "created",
-		value: control
-	};
-}
 /** ELK en Node (`elkjs`): el mismo layout que la app, que lo corre en un Web Worker. */
 async function runElkNode(graph) {
 	const { default: ELK } = await Promise.resolve().then(() => __toESM(require_elk_bundled(), 1));
@@ -111480,38 +111206,6 @@ async function note(io, ws, input, opts) {
 	if (written) io.stdout(`  ${planSummary(written)}\n`);
 	return 0;
 }
-const SECURITY_RESULT = {
-	created: "registrada en",
-	updated: "actualizada en",
-	removed: "quitada de",
-	unchanged: "sin cambios en"
-};
-async function security(io, ws, noun, plan, opts) {
-	const written = plan.op ? (await ws.apply(plan.op)).plan : null;
-	if (opts.json) {
-		json(io, {
-			result: plan.result,
-			target: plan.target,
-			id: plan.id,
-			[noun === "Amenaza" ? "threat" : "control"]: plan.value,
-			warnings: plan.warnings,
-			...written ? planJson(written) : {
-				written: [],
-				deleted: []
-			}
-		});
-		return 0;
-	}
-	warn(io, plan.warnings);
-	const verb = noun === "Amenaza" ? SECURITY_RESULT[plan.result] : SECURITY_RESULT[plan.result].replace(/a (en|de)$/, "o $1");
-	io.stdout(`✓ ${noun} ${plan.id} ${verb} ${plan.name} (${plan.target.id})\n`);
-	if (written) io.stdout(`  ${planSummary(written)}\n`);
-	return 0;
-}
-/** `aegon threat <dónde> <id> [título]` */
-const threat = (io, ws, input, opts) => security(io, ws, "Amenaza", planThreat(ws.model, input), opts);
-/** `aegon control <dónde> <id> [título]` */
-const control = (io, ws, input, opts) => security(io, ws, "Control", planControl(ws.model, input), opts);
 const RESULT_TEXT = {
 	created: "Relación creada",
 	bidirectional: "Relación bidireccional (ya existía en sentido contrario)",
@@ -112177,8 +111871,6 @@ Despliegue:
   -p, --protocols <a,b>    Protocolos del catálogo (https, rest, grpc, kafka, jdbc…). Cada uno puede
                            llevar sus puertos (dns:53,ntp:123,ldap:389/636) y su política, si no es
                            la de la relación: https:443,syslog:514=disabled,ssh:22=denied
-  --refs <a,b>             Identificadores visibles del flujo (F-03, FW-0142): van delante de la etiqueta.
-                           Los de un solo protocolo van pegados a él con numeral: https:443#FW-0142
   --ports <a,b>            Puertos de destino sin protocolo (8080). Si coinciden con el puerto
                            habitual de un protocolo (53 con dns), se muestran junto a ese
   --bidirectional          La comunicación va en ambos sentidos
@@ -112207,7 +111899,6 @@ existe, se completa con lo indicado.`,
 				type: "string",
 				short: "p"
 			},
-			refs: { type: "string" },
 			ports: { type: "string" },
 			bidirectional: { type: "boolean" },
 			"back-label": { type: "string" },
@@ -112227,7 +111918,6 @@ existe, se completa con lo indicado.`,
 				to: pos[1],
 				label: str(v.label),
 				description: str(v.description),
-				refs: list(v.refs),
 				protocols: list(v.protocols),
 				ports: list(v.ports)?.map((p) => {
 					const n = Number(p.replace(/^:/, ""));
@@ -112283,57 +111973,6 @@ El texto admite **negrita**, \`código\`, listas con "-" y saltos de línea.`,
 				tone: str(v.tone),
 				width: num(v.width, "width"),
 				id: str(v.id),
-				remove: !!v.remove
-			}, { json: !!v.json });
-		}
-	},
-	threat: {
-		usage: "threat <dónde> <id> [título]",
-		summary: "Registra, cambia o quita una amenaza de un elemento o una relación",
-		help: `<dónde> es un elemento (ID o nombre) o una relación (su ID: origen--destino). <id> es el de la
-amenaza en el modelado de amenazas (T-07). Si ya existe ahí, cambia solo lo indicado.
-
-Opciones:
-  --severity <s>           low, medium, high o critical
-  --controls <a,b>         IDs de los controles que la mitigan (C-02,C-05). Cada control se declara
-                           donde se aplica, con "aegon control"
-  --remove                 Quita esa amenaza
-
-El lienzo muestra un escudo con la cantidad de amenazas, en rojo si alguna alta o crítica no tiene control.`,
-		options: {
-			severity: { type: "string" },
-			controls: { type: "string" },
-			remove: { type: "boolean" }
-		},
-		run: async (io, pos, v) => {
-			if (pos.length < 2 || pos.length > 3) throw new UsageError("Uso: aegon threat <dónde> <id> [título]");
-			return threat(io, await openWorkspace(io, v), {
-				target: pos[0],
-				id: pos[1],
-				title: pos[2],
-				severity: oneOf(v.severity, RISKS, "severity"),
-				controls: list(v.controls),
-				remove: !!v.remove
-			}, { json: !!v.json });
-		}
-	},
-	control: {
-		usage: "control <dónde> <id> [título]",
-		summary: "Declara, cambia o quita un control de seguridad donde se aplica",
-		help: `<dónde> es el elemento (ID o nombre) o la relación (su ID: origen--destino) donde el control se
-aplica: el firewall, la regla, el equipo. <id> es el del control (C-02); las amenazas lo apuntan
-con "aegon threat ... --controls C-02", estén donde estén. El mismo control puede declararse en
-varios lugares.
-
-Opciones:
-  --remove                 Quita ese control de ahí`,
-		options: { remove: { type: "boolean" } },
-		run: async (io, pos, v) => {
-			if (pos.length < 2 || pos.length > 3) throw new UsageError("Uso: aegon control <dónde> <id> [título]");
-			return control(io, await openWorkspace(io, v), {
-				target: pos[0],
-				id: pos[1],
-				title: pos[2],
 				remove: !!v.remove
 			}, { json: !!v.json });
 		}

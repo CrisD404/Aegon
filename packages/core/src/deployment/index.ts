@@ -202,3 +202,9 @@ export function isNetworkRelation(model: Model, rel: Relation): boolean {
   const ends = [model.elements[rel.from], model.elements[rel.to]];
   return ends.some((e) => !!e && isDeploymentKind(e.kind));
 }
+
+/** Cómo se lee la zona de confianza de un marco: `Zona Restringida` (sin repetir "zona"). */
+export function zoneLabel(zone: string): string {
+  const text = zone.trim();
+  return /^zona\b/i.test(text) ? text : `Zona ${text}`;
+}

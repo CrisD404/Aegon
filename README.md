@@ -108,11 +108,8 @@ Un lienzo, varios niveles (ver [`docs/format.md`](docs/format.md#lienzos)):
   `node.gateway`) además del CIDR, y el marco los muestra. Lo que todavía no está definido se marca
   con `pending` en un elemento, una interfaz o una relación: se ve en ámbar en el lienzo y en la
   exportación, y el panel Salud y `aegon lint` listan todo lo que falta.
-- **Trazabilidad con el modelado de amenazas:** cada flujo lleva a la vista sus identificadores (el
-  del modelado de amenazas, la regla del firewall) con `refs`, también por protocolo. Elementos y
-  relaciones registran las amenazas que les caen y los controles que aplican (`threats`,
-  `controls`), y una red, su zona de confianza (`zone`). El lienzo muestra un escudo, rojo si una
-  amenaza alta o crítica no tiene control, y `aegon lint` las lista todas.
+- **Zona de confianza:** una red, una subred o un grupo dice su zona de confianza (`zone`) en el
+  título del marco.
 - **Catálogo de despliegue y trazado:** la infraestructura distingue el gateway de red del de APIs
   (`gateway`, `api-gateway`) y suma `bastion` (bastión o jump host) y `pam`; los protocolos, `ldaps`.
   Una flecha que entra por arriba a un marco se dobla sola para no pisar su título.

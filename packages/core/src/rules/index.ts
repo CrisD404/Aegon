@@ -2,7 +2,6 @@ import { ancestorsOf, hasParentCycle, indexOf, sortedValues, type Model } from '
 import { DEPLOYMENT_KINDS, INSTANCE_OF_KINDS, type Element, type FlowStep, type Id, type LeafStep, type View } from '../schema/index.ts';
 import { interfaceDiagnostics } from '../deployment/network.ts';
 import { policyDiagnostics } from './policy.ts';
-import { securityDiagnostics } from '../security/index.ts';
 import {
   KINDS_FOR_LEVEL,
   PARENT_KINDS,
@@ -112,7 +111,6 @@ export function validateModel(model: Model): Diagnostic[] {
 
   out.push(...interfaceDiagnostics(model));
   out.push(...policyDiagnostics(model));
-  out.push(...securityDiagnostics(model));
 
   const pairs = new Map<string, Id>();
   for (const rel of sortedValues(model.relations)) {

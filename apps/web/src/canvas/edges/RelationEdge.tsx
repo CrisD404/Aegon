@@ -1,6 +1,5 @@
 import { memo, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { ArrowRight, Clock } from 'lucide-react';
-import { ShieldBadge, shieldTitle } from '../../ui/Security.tsx';
 import {
   EdgeLabelRenderer,
   Position,
@@ -13,7 +12,7 @@ import {
   type EdgeProps,
   type InternalNode,
 } from '@xyflow/react';
-import { STATUS_MARK, edgeLabelParts, edgeLabelSizes, edgeStyleWith, techMarkText, type EdgeAnchor, type EdgeLabelBlock, type EdgeStyle, type TechMark } from '@aegon/core';
+import { STATUS_MARK, edgeLabelParts, edgeLabelSizes, edgeStyleWith, techNote, type EdgeAnchor, type EdgeLabelBlock, type EdgeStyle, type TechMark } from '@aegon/core';
 import { useUi } from '../../store/ui.ts';
 import { useWorkspace } from '../../store/workspace.ts';
 import { reconnect } from '../../lib/actions.ts';
@@ -23,6 +22,7 @@ import { usePortRect } from '../ports.ts';
 import {
   CURVATURE,
   edgeEnds,
+  laneRects,
   longestSegment,
   nearestAnchor,
   pointOnEdge,
@@ -140,44 +140,27 @@ function pathPointAt(d: string, fraction: number): Pt | null {
   }
 }
 
-/** Un renglón de protocolo: `[HTTPS :443]`, `[Syslog :514] deshabilitado`, `⊘ [SSH :22]`. */
-function TechLine({ line, mark, refs }: { line: string; mark?: TechMark; refs?: readonly string[] }) {
-  // Los identificadores que son solo de este protocolo (la regla que lo abre) van en su renglón.
-  const own = refs?.map((ref) => (
-    <span key={ref} className="c4-edge-ref" title="Identificador de este protocolo">
-      {ref}
-    </span>
-  ));
-  if (!mark) {
-    return (
-      <span className="tech">
-        [{line}]{own}
-      </span>
-    );
-  }
-  const note = techMarkText(mark);
+/**
+ * Un renglón de protocolo: `[HTTPS :443]`, `[Syslog :514] deshabilitado`, `⊘ [SSH :22]`. Son dos
+ * piezas (el protocolo y lo que dice su política): si no entran en un renglón, la segunda baja en
+ * vez de salirse de la etiqueta.
+ */
+function TechLine({ line, mark }: { line: string; mark?: TechMark }) {
+  const note = techNote(mark);
   return (
-    <span className="tech" data-policy={mark.policy} title={mark.when && mark.policy !== 'conditional' ? mark.when : undefined}>
-      {mark.policy === 'denied' ? <span className="c4-edge-deny">⊘</span> : null}[{line}]{own}
-      {mark.policy === 'denied' ? null : <span className="c4-edge-note">{mark.policy === 'conditional' ? note : note.split(':')[0]}</span>}
+    <span className="tech" data-policy={mark?.policy} title={mark?.when && mark.policy !== 'conditional' ? mark.when : undefined}>
+      <span className="c4-edge-proto">
+        {mark?.policy === 'denied' ? <span className="c4-edge-deny">⊘</span> : null}[{line}]
+      </span>
+      {note ? <span className="c4-edge-note">{note}</span> : null}
     </span>
   );
 }
 
 /** Lo que dice un bloque: qué hace, su condición y sus protocolos. */
-function BlockText({ block, denied, shieldHint }: { block: EdgeLabelBlock; denied?: boolean; shieldHint?: string }) {
+function BlockText({ block, denied }: { block: EdgeLabelBlock; denied?: boolean }) {
   return (
     <>
-      {block.refs?.length || block.shield ? (
-        <span className="c4-edge-refs" data-testid="edge-refs">
-          {block.refs?.map((ref) => (
-            <span key={ref} className="c4-edge-ref" title="Identificador del flujo">
-              {ref}
-            </span>
-          ))}
-          {block.shield ? <ShieldBadge mark={block.shield} title={shieldHint} /> : null}
-        </span>
-      ) : null}
       {block.label || denied ? (
         <span>
           {denied ? <span className="c4-edge-deny">⊘</span> : null}
@@ -186,7 +169,7 @@ function BlockText({ block, denied, shieldHint }: { block: EdgeLabelBlock; denie
       ) : null}
       {block.when ? <span className="c4-edge-when">{block.when}</span> : null}
       {block.techLines.map((line, i) => (
-        <TechLine key={i} line={line} mark={block.marks?.[i]} refs={block.lineRefs?.[i]} />
+        <TechLine key={i} line={line} mark={block.marks?.[i]} />
       ))}
       {block.pending ? (
         <span className="c4-edge-pending" title="Pendiente de definir">
@@ -199,7 +182,7 @@ function BlockText({ block, denied, shieldHint }: { block: EdgeLabelBlock; denie
 }
 
 /** Un sentido de la relación dentro de la etiqueta: la flechita que dice hacia dónde va y su texto. */
-function WayBlock({ block, angle, mark, denied, testId, shieldHint }: { block: EdgeLabelBlock; angle: number; mark?: string; denied?: boolean; testId?: string; shieldHint?: string }) {
+function WayBlock({ block, angle, mark, denied, testId }: { block: EdgeLabelBlock; angle: number; mark?: string; denied?: boolean; testId?: string }) {
   return (
     <div className="c4-edge-way" data-testid={testId}>
       <span className="c4-edge-dir" style={{ transform: `rotate(${angle}deg)` }} data-angle={Math.round(angle)} aria-hidden>
@@ -207,7 +190,7 @@ function WayBlock({ block, angle, mark, denied, testId, shieldHint }: { block: E
       </span>
       <div className="c4-edge-way__text">
         {mark ? <span className="c4-edge-mark">{mark}</span> : null}
-        <BlockText block={block} denied={denied} shieldHint={shieldHint} />
+        <BlockText block={block} denied={denied} />
       </div>
     </div>
   );
@@ -254,10 +237,12 @@ function RelationEdgeImpl({ id, source, target, data, selected }: EdgeProps<Rela
           const frame = rectOf(node);
           return [{ frame, title: { x: frame.x + f.x, y: frame.y + f.y, w: f.w, h: f.h } }];
         });
-  const detour = titled.length ? titleDetour(sr, tr, titled) : [];
+  // Si comparte las dos puntas con otra flecha, va en su carril: corrida a un costado.
+  const [sl, tl] = laneRects(sr, tr, data.lane);
+  const detour = titled.length ? titleDetour(sl, tl, titled) : [];
   const via = routed ? points : detour;
 
-  const params: EdgeEnds = edgeEnds(sr, tr, { from: fromAt, to: toAt, points: via });
+  const params: EdgeEnds = edgeEnds(sl, tl, { from: fromAt, to: toAt, points: via });
   let path: string;
   let labelX: number;
   let labelY: number;
@@ -307,10 +292,7 @@ function RelationEdgeImpl({ id, source, target, data, selected }: EdgeProps<Rela
   };
   const policy = data.policy;
   const denied = policy === 'denied';
-  const hasMain = !!(label || techLines.length || mark || parts.when || parts.pending || parts.refs?.length || parts.shield || denied);
-  // El detalle del escudo (cada amenaza y cada control) sale al pasar el mouse.
-  const secured = parts.shield ? data.relations[0] : undefined;
-  const shieldHint = secured && parts.shield ? shieldTitle(secured, parts.shield) : undefined;
+  const hasMain = !!(label || techLines.length || mark || parts.when || parts.pending || denied);
   let split: { main: Pt; back: Pt; mainAngle: number; backAngle: number; mainT: number; backT: number } | null = null;
   if (back && hasMain) {
     const [autoBack, autoMain] = data.labelTs ?? WAY_SPOTS;
@@ -515,7 +497,7 @@ function RelationEdgeImpl({ id, source, target, data, selected }: EdgeProps<Rela
   // Dónde se ofrece agregar un punto: al medio de cada tramo del recorrido o, si la flecha todavía
   // va sola, a un tercio y dos tercios (el medio es de la etiqueta).
   const lerp = (u: number): Pt => ({ x: params.sourceX + (params.targetX - params.sourceX) * u, y: params.sourceY + (params.targetY - params.sourceY) * u });
-  const hasLabel = !!(label || tech || mark || back || parts.when || parts.pending || parts.refs?.length || parts.shield || denied);
+  const hasLabel = !!(label || tech || mark || back || parts.when || parts.pending || denied);
   const adds: { at: Pt; index: number }[] = !editable
     ? []
     : chain
@@ -590,17 +572,17 @@ function RelationEdgeImpl({ id, source, target, data, selected }: EdgeProps<Rela
               {!back ? (
                 <>
                   {mark ? <span className="c4-edge-mark">{mark}</span> : null}
-                  <BlockText block={parts} denied={denied} shieldHint={shieldHint} />
+                  <BlockText block={parts} denied={denied} />
                 </>
               ) : split ? (
                 key === 'to' ? (
-                  <WayBlock block={parts} angle={split.mainAngle} mark={mark} denied={denied} shieldHint={shieldHint} />
+                  <WayBlock block={parts} angle={split.mainAngle} mark={mark} denied={denied} />
                 ) : (
                   <WayBlock block={back} angle={split.backAngle} />
                 )
               ) : (
                 <>
-                  {hasMain ? <WayBlock block={parts} angle={stackAngle} mark={mark} denied={denied} shieldHint={shieldHint} /> : null}
+                  {hasMain ? <WayBlock block={parts} angle={stackAngle} mark={mark} denied={denied} /> : null}
                   <WayBlock block={back} angle={stackAngle + 180} testId={`edge-label-back-${id}`} />
                 </>
               )}

@@ -1,4 +1,4 @@
-import { POLICIES, POLICY_HINT, POLICY_LABEL, STATUS_HINT, STATUS_LABEL, allViewEdges, isDeploymentKind, mostOpenPolicy, relationPolicies, relationPolicy, relationRefs, shieldOf, statusCounts, type Element, type Model, type Policy, type Secured, type Status, type View } from '@aegon/core';
+import { POLICIES, POLICY_HINT, POLICY_LABEL, STATUS_HINT, STATUS_LABEL, allViewEdges, isDeploymentKind, mostOpenPolicy, relationPolicies, relationPolicy, statusCounts, type Element, type Model, type Policy, type Status, type View } from '@aegon/core';
 
 /**
  * Leyenda de un lienzo exportado: solo lo que el diagrama usa (tipos de elemento y estilos de
@@ -31,16 +31,6 @@ export function policiesIn(relations: Iterable<Parameters<typeof relationPolicie
   return POLICIES.flatMap((policy) => (policy !== 'allowed' && present.has(policy) ? [{ policy, label: POLICY_LABEL[policy], hint: POLICY_HINT[policy].toLowerCase() }] : []));
 }
 
-/** Marcas de trazabilidad con el modelado de amenazas que el lienzo tiene a la vista. */
-export interface LegendSecurity {
-  /** Escudos presentes: con amenazas mitigadas, con alguna alta o crítica sin control, solo con controles. */
-  shields: ('threats' | 'open' | 'controls')[];
-  /** Alguna flecha lleva identificadores visibles. */
-  refs: boolean;
-  /** Algún marco dice su zona de confianza. */
-  zones: boolean;
-}
-
 export interface LegendItem {
   key: string;
   label: string;
@@ -60,7 +50,7 @@ export interface LegendLine {
 
 const ORDER = ['actor', 'actor-ext', 'system', 'system-ext', 'container', 'component', 'store', 'bus', 'boundary', 'group', 'node', 'infra', 'instance', 'instance-replicas'];
 
-export function legendFor(model: Model, view: View): { items: LegendItem[]; lines: LegendLine[]; marks: LegendMark[]; policies: LegendPolicy[]; pending: boolean; security: LegendSecurity } {
+export function legendFor(model: Model, view: View): { items: LegendItem[]; lines: LegendLine[]; marks: LegendMark[]; policies: LegendPolicy[]; pending: boolean; zones: boolean } {
   const items = new Map<string, LegendItem>();
   const add = (item: LegendItem) => items.set(item.key, item);
   const placed = Object.keys(view.nodes)
@@ -129,15 +119,7 @@ export function legendFor(model: Model, view: View): { items: LegendItem[]; line
       const el = model.elements[id];
       return !!el && (!!el.pending?.length || ((el.kind === 'node' || el.kind === 'infra') && !!el.interfaces?.some((i) => i.pending?.length)));
     }) || allViewEdges(model, view).some((edge) => !edge.implied && edge.relations.length === 1 && !!edge.relations[0]!.pending?.length);
-  // Trazabilidad: lo que lleva escudo (elementos a la vista y flechas de una relación sola), los
-  // identificadores de las flechas y las zonas de los marcos.
-  const single = allViewEdges(model, view).flatMap((edge) => (!edge.implied && edge.relations.length === 1 ? [edge.relations[0]!] : []));
-  const secured: Secured[] = [...placed, ...single];
-  const kinds = new Set(secured.flatMap((e) => { const mark = shieldOf(e); return mark ? [!mark.threats ? 'controls' : mark.open ? 'open' : 'threats'] as const : []; }));
-  const security: LegendSecurity = {
-    shields: (['threats', 'open', 'controls'] as const).filter((k) => kinds.has(k)),
-    refs: single.some((r) => relationRefs(r).length > 0),
-    zones: placed.some((el) => (el.kind === 'node' || el.kind === 'group') && !!el.zone),
-  };
-  return { items: sortedItems, lines: [...lines.values()].sort((a, b) => lineOrder.indexOf(a.key) - lineOrder.indexOf(b.key)), marks, policies, pending, security };
+  // Algún marco a la vista dice su zona de confianza.
+  const zones = placed.some((el) => (el.kind === 'node' || el.kind === 'group') && !!el.zone);
+  return { items: sortedItems, lines: [...lines.values()].sort((a, b) => lineOrder.indexOf(a.key) - lineOrder.indexOf(b.key)), marks, policies, pending, zones };
 }

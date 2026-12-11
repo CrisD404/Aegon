@@ -137,16 +137,3 @@ describe('datos pendientes', () => {
     expect(edgeLabelBlockSize({ tech: '', techLines: [], pending: 'Puerto por confirmar' })).not.toBeNull();
   });
 });
-
-describe('amenazas en el análisis', () => {
-  it('las lista con dónde cae cada una y cuenta las que quedan sin control', () => {
-    const a = analyzeModel(demoModel());
-    expect(a.summary).toMatchObject({ threats: 2, openThreats: 0, warnings: 0 });
-    expect(a.threats.map((t) => `${t.id} ${t.name}`)).toEqual(['T-07 Sonda de monitoreo', 'T-02 Equipo de redes → Firewall perimetral']);
-    const open = applyOps(demoModel(), [{ type: 'element.update', id: 'cajeros', patch: { threats: [{ id: 'T-20', title: 'Acceso físico', severity: 'critical' }] } }]).model;
-    const b = analyzeModel(open);
-    expect(b.summary).toMatchObject({ threats: 3, openThreats: 1, warnings: 1 });
-    expect(b.violations.map((d) => d.code)).toEqual(['threat-uncontrolled']);
-    expect(analyzeModel(sampleModel()).summary).toMatchObject({ threats: 0, openThreats: 0 });
-  });
-});

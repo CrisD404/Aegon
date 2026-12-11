@@ -3,7 +3,7 @@ import { viewEdges } from '../ops/commands.ts';
 import { emptyModel, type Model } from '../model/index.ts';
 import type { Element, Relation, View } from '../schema/index.ts';
 import { sampleModel } from '../test-fixtures.ts';
-import { buildElkGraph, edgeLabelParts, edgeLabelSize, type ElkGraphNode } from './elk.ts';
+import { buildElkGraph, edgeLabelBlockSize, edgeLabelParts, edgeLabelSize, type ElkGraphNode } from './elk.ts';
 
 const ends = (n: ElkGraphNode) => (n.edges ?? []).map((e) => `${e.sources[0]}>${e.targets[0]}`).sort();
 
@@ -173,5 +173,22 @@ describe('ELK', () => {
     expect(chainRed.layoutOptions!['elk.hierarchyHandling']).toBeUndefined();
     expect(ends(chain)).toEqual(['usuario>fw', 'usuario>ingress']);
     expect(ends(chainRed)).toEqual(['fw>ingress']);
+  });
+});
+
+describe('renglones de protocolo de una etiqueta', () => {
+  it('lo que no entra en el ancho máximo baja de renglón en vez de salirse', () => {
+    // El protocolo y lo que dice su política entran juntos en un renglón.
+    expect(edgeLabelBlockSize({ tech: '', techLines: ['Syslog :514'], marks: [{ policy: 'disabled' }] })).toEqual({ width: 171, height: 13 + 11 });
+    // Una condición larga baja de renglón y, como sola tampoco entra, se parte por sus espacios.
+    const conditional = { policy: 'conditional' as const, when: 'solo durante la ventana de mantenimiento' };
+    expect(edgeLabelBlockSize({ tech: '', techLines: ['Syslog :514'], marks: [conditional] })).toEqual({ width: 200, height: 3 * 13 + 11 });
+    // Con la flechita de sentido delante (ida y vuelta) hay menos lugar.
+    expect(edgeLabelBlockSize({ tech: '', techLines: ['SNMP :161, :162, :10161'], marks: [{ policy: 'disabled' }] })).toEqual({ width: 200, height: 2 * 13 + 11 });
+    expect(edgeLabelBlockSize({ tech: '', techLines: ['SNMP :161, :162'], marks: [{ policy: 'disabled' }] }, true)).toEqual({ width: 200, height: 2 * 13 + 11 });
+    // Un protocolo que solo no entra se parte por sus espacios.
+    expect(edgeLabelBlockSize({ tech: '', techLines: ['HTTPS :443, :8443, :9443, :10443, :11443'] })).toEqual({ width: 200, height: 2 * 13 + 11 });
+    // Sin nada que decir, no hay etiqueta.
+    expect(edgeLabelBlockSize({ tech: '', techLines: [] })).toBeNull();
   });
 });

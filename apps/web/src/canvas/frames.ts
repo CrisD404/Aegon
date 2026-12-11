@@ -1,4 +1,4 @@
-import { NODE_TYPE_LABEL, findTechnology, pendingText, shieldOf, zoneLabel, type Element, type ElementOf } from '@aegon/core';
+import { NODE_TYPE_LABEL, findTechnology, pendingText, zoneLabel, type Element, type ElementOf } from '@aegon/core';
 import type { Rect } from './edges/geometry.ts';
 
 /**
@@ -56,11 +56,6 @@ const PENDING_H = 21;
 /** Zona de confianza en el título (`.c4-zone`): Inter 10 px 600 en mayúsculas, relleno 6 + 6, 6 de separación y 6 de aire. */
 const ZONE_CHAR_W = 6.7;
 const zoneWidth = (zone: string | undefined) => (zone?.trim() ? 6 + 12 + zoneLabel(zone).length * ZONE_CHAR_W + 6 : 0);
-/** Escudo en el título (`.c4-shield`): ícono de 10, relleno y número, más 6 de separación. */
-const shieldWidth = (el: Element) => {
-  const mark = shieldOf(el);
-  return mark ? 6 + 22 + String(mark.threats || mark.controls).length * 6.2 : 0;
-};
 const GROUP_NAME_CHAR_W = 7; // Inter 12 px, 600
 const GROUP_DETAIL_CHAR_W = 6.8; // Inter 12 px, 500
 const BOUNDARY_NAME_CHAR_W = 7.6; // Inter 13 px, 650
@@ -91,7 +86,7 @@ export function frameTitleRect(el: Element, frame: Rect): Rect {
     const descLines = desc ? Math.min(2, Math.ceil((desc.length * DEPLOY_DESC_CHAR_W) / room)) : 0;
     const todo = pendingText(el.pending);
     const text = Math.max(
-      el.name.length * DEPLOY_NAME_CHAR_W + count + zoneWidth(el.zone) + shieldWidth(el),
+      el.name.length * DEPLOY_NAME_CHAR_W + count + zoneWidth(el.zone),
       caption.length * DEPLOY_CAPTION_CHAR_W,
       ids.length * DEPLOY_IDS_CHAR_W,
       descW,

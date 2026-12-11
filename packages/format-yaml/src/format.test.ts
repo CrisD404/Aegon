@@ -229,26 +229,12 @@ describe('datos de red y pendientes en el archivo', () => {
   });
 });
 
-describe('trazabilidad en el archivo', () => {
-  it('refs va antes de la etiqueta; amenazas y controles, después de los pendientes; la zona, con el nodo', () => {
+describe('zona de confianza en el archivo', () => {
+  it('va con el nodo, antes de sus datos', () => {
     const files = serializeWorkspace(demoModel());
-    const rel = files.get('model/relations/equipo-redes--fw-perimetral.yaml')!;
-    expect(rel).toContain('to: fw-perimetral\nrefs: [ F-01 ]\nlabel: Administra la sonda\n');
-    expect(rel).toContain('protocols:\n  - id: https\n    ports: [ 8443 ]\n    refs: [ FW-0142 ]\n');
-    expect(rel).toContain('threats:\n  - id: T-02\n    title: Administración sin un cambio aprobado\n    severity: medium\n    controls: [ C-05 ]\n');
-    const probe = files.get('model/elements/sonda-monitoreo.yaml')!;
-    expect(probe).toContain('threats:\n  - id: T-07\n    title: Movimiento lateral entre redes a través de la sonda\n    severity: high\n    controls: [ C-02, C-05 ]\ncontrols:\n  - id: C-02\n');
-    expect(probe.indexOf('interfaces:')).toBeLessThan(probe.indexOf('threats:'));
     const net = files.get('model/elements/vlan-cajeros.yaml')!;
     expect(net).toContain('zone: Restringida\n');
     expect(net.indexOf('zone:')).toBeLessThan(net.indexOf('node:'));
     expect(deepEqual(parseWorkspace(files).model, demoModel())).toBe(true);
-  });
-
-  it('rechaza una amenaza sin título', () => {
-    const files = new Map(serializeWorkspace(demoModel()));
-    const path = 'model/elements/sonda-monitoreo.yaml';
-    files.set(path, files.get(path)!.replace('    title: Movimiento lateral entre redes a través de la sonda\n', ''));
-    expect(parseWorkspace(files).diagnostics.some((d) => d.severity === 'error' && d.file === path)).toBe(true);
   });
 });

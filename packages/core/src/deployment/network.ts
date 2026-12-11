@@ -17,6 +17,31 @@ export function livesIn(model: Model, id: Id, network: Id): boolean {
   return ancestorsOf(model, id).some((a) => a.id === network);
 }
 
+/**
+ * Equipo por cuyas interfaces sale a la red un elemento: él mismo si las tiene o, si no, el más
+ * cercano de los que lo contienen (la VM donde corre una instancia). Null si ninguno las tiene.
+ */
+export function networkHost(model: Model, id: Id): Id | null {
+  if (interfacesOf(model.elements[id]).length) return id;
+  return ancestorsOf(model, id).find((a) => interfacesOf(a).length)?.id ?? null;
+}
+
+/**
+ * Redes en las que un equipo está por una interfaz: la de cada interfaz y, si esa es una subred,
+ * las redes que la contienen (la VPC de la subred), porque dentro de ellas el tráfico tampoco sale.
+ */
+export function pluggedNetworks(model: Model, host: Id): Set<Id> {
+  const out = new Set<Id>();
+  for (const iface of interfacesOf(model.elements[host])) {
+    out.add(iface.network);
+    for (const a of ancestorsOf(model, iface.network)) {
+      if (a.kind !== 'node' || (a.node.type !== 'network' && a.node.type !== 'subnet')) break;
+      out.add(a.id);
+    }
+  }
+  return out;
+}
+
 /** IPv4 como número, o null si el texto no es una (`10.20.10.5`; acepta el prefijo `/24` detrás). */
 export function parseIpv4(text: string): number | null {
   const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?:\/\d{1,2})?$/.exec(text.trim());
@@ -74,14 +99,15 @@ export function networkCandidates(model: Model, id: Id): Extract<Element, { kind
 
 /**
  * Interfaz por la que un equipo habla con otro elemento: la de la red que comparten (el otro está
- * dentro de esa red o tiene una interfaz en ella) o, si no comparten ninguna, la única que tiene
- * puerta de enlace. Devuelve su posición en `interfaces`, o null si no hay una sola respuesta.
+ * dentro de esa red o tiene una interfaz en ella, suya o del equipo donde corre) o, si no comparten
+ * ninguna, la única que tiene puerta de enlace. Devuelve su posición en `interfaces`, o null si no
+ * hay una sola respuesta o si el otro corre dentro del equipo (se hablan sin salir a la red).
  */
 export function interfaceToward(model: Model, owner: Id, peer: Id): number | null {
   const interfaces = interfacesOf(model.elements[owner]);
-  if (!interfaces.length) return null;
-  const peerEl = model.elements[peer];
-  const reach = new Set<Id>([peer, ...ancestorsOf(model, peer).map((a) => a.id), ...interfacesOf(peerEl).map((i) => i.network)]);
+  if (!interfaces.length || livesIn(model, peer, owner)) return null;
+  const peerHost = networkHost(model, peer);
+  const reach = new Set<Id>([peer, ...ancestorsOf(model, peer).map((a) => a.id), ...interfacesOf(peerHost ? model.elements[peerHost] : undefined).map((i) => i.network)]);
   // Las redes que los dos tienen por arriba (el datacenter que los contiene a ambos) no dicen nada.
   for (const a of ancestorsOf(model, owner)) reach.delete(a.id);
   const shared = interfaces.flatMap((i, index) => (reach.has(i.network) ? [index] : []));
@@ -91,12 +117,24 @@ export function interfaceToward(model: Model, owner: Id, peer: Id): number | nul
   return routed.length === 1 ? routed[0]! : null;
 }
 
-/** Avisos sobre las interfaces de red: redes que no existen, direcciones fuera de su red y rutas dudosas. */
+/**
+ * Por dónde sale a la red lo que un elemento habla con otro: el equipo que tiene las interfaces (él
+ * mismo o, si es algo que corre adentro, el que lo contiene) y cuál de ellas usa. Null si no hay
+ * equipo con interfaces, si no hay una sola respuesta o si los dos corren en el mismo equipo.
+ */
+export function routeToward(model: Model, id: Id, peer: Id): { host: Id; index: number } | null {
+  const host = networkHost(model, id);
+  if (!host || peer === host) return null;
+  const index = interfaceToward(model, host, peer);
+  return index === null ? null : { host, index };
+}
+
 /** Puerta de enlace por defecto de una red (`node.gateway`). */
 export function networkGateway(el: Element | undefined): string | undefined {
   return el?.kind === 'node' ? el.node.gateway : undefined;
 }
 
+/** Avisos sobre las interfaces de red: redes que no existen, direcciones fuera de su red y rutas dudosas. */
 export function interfaceDiagnostics(model: Model): Diagnostic[] {
   const out: Diagnostic[] = [];
   for (const el of sortedValues(model.elements)) {

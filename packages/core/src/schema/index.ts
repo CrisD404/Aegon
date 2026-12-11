@@ -75,31 +75,6 @@ export type FinOps = z.infer<typeof FinOps>;
  */
 const Pending = z.array(z.string().min(1));
 
-/**
- * Identificadores visibles de algo que vive fuera del modelo: el flujo de un modelado de amenazas
- * (`F-03`), una regla de firewall (`FW-0142`), un ticket. Van delante de la etiqueta de la flecha.
- */
-const Refs = z.array(z.string().min(1).max(40));
-
-/** Un control de seguridad, declarado donde se aplica (el firewall, la regla, el equipo). */
-export const Control = z.object({
-  /** ID del control en el modelado de amenazas (`C-02`). */
-  id: z.string().min(1).max(40),
-  title: z.string().min(1),
-});
-export type Control = z.infer<typeof Control>;
-
-/** Una amenaza identificada sobre un elemento o una relación. */
-export const Threat = z.object({
-  /** ID de la amenaza en el modelado de amenazas (`T-07`). */
-  id: z.string().min(1).max(40),
-  title: z.string().min(1),
-  severity: Risk.optional(),
-  /** IDs de los controles que la mitigan: cada uno está en `controls` de algún elemento o relación. */
-  controls: z.array(z.string().min(1)).optional(),
-});
-export type Threat = z.infer<typeof Threat>;
-
 /** Zona de confianza de un nodo o un grupo (`Restringida`, `DMZ`): se ve en el título del marco. */
 const Zone = z.string().min(1).max(60);
 
@@ -120,10 +95,6 @@ const baseElement = {
   status: Status.optional(),
   /** Datos de este elemento que todavía faltan definir. */
   pending: Pending.optional(),
-  /** Amenazas identificadas sobre este elemento (del modelado de amenazas). */
-  threats: z.array(Threat).optional(),
-  /** Controles de seguridad que se aplican acá. */
-  controls: z.array(Control).optional(),
   tags: z.array(z.string()).optional(),
   links: z.array(Link).optional(),
   owner: z.string().optional(),
@@ -457,16 +428,13 @@ export type Policy = z.infer<typeof Policy>;
 
 /**
  * Un protocolo de una relación con lo que hace falta decir de él: los puertos de destino por los
- * que va, si no es la de la relación, su política (`policy`, con `when` para la condición) y los
- * identificadores que son solo suyos (`refs`).
+ * que va y, si no es la de la relación, su política (`policy`, con `when` para la condición).
  */
 export const ProtocolUse = z.object({
   id: z.string().min(1),
   ports: z.array(Port).min(1).optional(),
   policy: Policy.optional(),
   when: z.string().min(1).optional(),
-  /** Identificadores de este protocolo en particular (la regla de firewall que lo abre). */
-  refs: Refs.optional(),
 });
 export type ProtocolUse = z.infer<typeof ProtocolUse>;
 
@@ -487,8 +455,6 @@ export const Relation = z.object({
   id: Id,
   from: Id,
   to: Id,
-  /** Identificadores visibles del flujo (`F-03`, `FW-0142`): van delante de la etiqueta. */
-  refs: Refs.optional(),
   label: z.string().optional(),
   description: z.string().optional(),
   /**
@@ -518,10 +484,6 @@ export const Relation = z.object({
   status: Status.optional(),
   /** Datos del flujo que todavía faltan definir (`Puerto por confirmar`). */
   pending: Pending.optional(),
-  /** Amenazas identificadas sobre este flujo. */
-  threats: z.array(Threat).optional(),
-  /** Controles de seguridad que se aplican en este flujo. */
-  controls: z.array(Control).optional(),
   tags: z.array(z.string()).optional(),
   properties: Properties.optional(),
   extensions: Extensions.optional(),
