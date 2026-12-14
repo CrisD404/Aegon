@@ -59,7 +59,7 @@ Lo que separa un diagrama con detalle de uno genérico:
 - **Lo apagado también existe.** Se modela y se marca `disabled`.
 - **La etiqueta dice para qué es el flujo**, con el verbo de la fuente ("Copia la base"). "Usa" o "Se conecta" no dicen nada.
 - **Los nombres son los de la fuente.** Si el material dice `bkp01`, el nodo se llama `bkp01`.
-- **Un elemento por cosa nombrada.** No juntes tres servidores en "Servidores".
+- **Un elemento por cosa nombrada.** No juntes tres servidores en "Servidores", ni dejes en la etiqueta de una flecha algo que el material nombra como parte del sistema (si se usa "desde la web y desde el celular", hay una web y una app).
 
 ## 3. Qué diagrama pide el material
 
@@ -81,9 +81,9 @@ En un despliegue, el software y la red se modelan por separado:
 
 Hay tres salidas, y rellenar no es ninguna:
 
-1. **Marcarlo como pendiente** (`pending`), cuando el dato es de algo que el material sí nombra: la VLAN de una red, la IP de una interfaz, el puerto o el protocolo de un flujo, la tecnología de un contenedor. El elemento o la relación se modela igual, sin el dato, y el texto dice qué falta: "VLAN ID por asignar".
+1. **Marcarlo como pendiente** (`pending`), cuando el dato es de algo que el material nombra o usa: la VLAN de una red, la IP de una interfaz, el puerto o el protocolo de un flujo, la tecnología de un contenedor. El elemento o la relación se modela igual, sin el dato, y el texto dice qué falta: "VLAN ID por asignar". Vale también para el otro extremo de algo que el material dice que pasa: si el sistema "manda un mail" o "se entra con el usuario de la empresa", del otro lado hay un sistema aunque no tenga nombre. Va con un nombre neutro ("Servicio de correo") y su pendiente ("Confirmar qué servicio es").
 2. **Preguntar**, cuando sin la respuesta no se sabe qué dibujar: qué sistema está en foco, qué ambiente, si dos nombres son la misma cosa. Hasta tres preguntas, juntas, antes de empezar. Si no hay a quién preguntar o te pidieron avanzar, elegí la lectura más conservadora, seguí y dejá las preguntas en la respuesta.
-3. **Dejarlo afuera y decirlo**, cuando es algo probable que el material no nombra: una base de datos, un balanceador, un firewall, un servicio de correo. No se modela por las dudas.
+3. **Dejarlo afuera y decirlo**, cuando el material ni lo nombra ni dice que se usa: una base de datos, un balanceador, un firewall, una caché. No se modela por las dudas.
 
 Lo que nunca va al workspace:
 
