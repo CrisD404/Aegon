@@ -4,7 +4,13 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
-    <meta name="description" content="Aegon — diagramas C4 como código, con un lienzo moderno y pensado para IA." />
+    <!-- Para un agente de IA que llega por la URL y no ejecuta JavaScript: la descripción, el
+         <link> y el <noscript> le dicen dónde está la guía. Nada de esto se ve en la app. -->
+    <meta
+      name="description"
+      content="Aegon — diagramas C4 como código, con un lienzo moderno y pensado para IA. Agentes de IA: la guía para armar un diagrama está en https://crisd404.github.io/Aegon/llms.txt"
+    />
+    <link rel="alternate" type="text/plain" href="./llms.txt" title="Guía de Aegon para agentes de IA (llms.txt)" />
     <title>Aegon</title>
     <script>
       // Aplica el tema antes del primer pintado para evitar el parpadeo.
@@ -18,6 +24,20 @@
   </head>
   <body>
     <div id="root"></div>
+    <noscript>
+      <h1>Aegon</h1>
+      <p>
+        Aegon es una herramienta de arquitectura C4 como código. Un diagrama de Aegon es un workspace: una carpeta de
+        archivos YAML que esta app muestra como diagramas. La app necesita JavaScript.
+      </p>
+      <p>
+        Si sos un agente de IA y te pidieron un diagrama con Aegon, no lo armes de memoria: leé primero la guía en
+        <a href="./llms.txt">https://crisd404.github.io/Aegon/llms.txt</a>. La skill (el método, el formato y una CLI
+        que valida) se baja de <a href="./aegon-skill.zip">https://crisd404.github.io/Aegon/aegon-skill.zip</a> o se
+        lee archivo por archivo desde
+        <a href="./skills/aegon/SKILL.md">https://crisd404.github.io/Aegon/skills/aegon/SKILL.md</a>.
+      </p>
+    </noscript>
     <script type="module" src="./src/main.tsx"></script>
   </body>
 </html>

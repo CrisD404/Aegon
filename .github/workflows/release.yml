@@ -1,5 +1,6 @@
 # Con cada push a main: tests, instaladores para Windows, macOS y Linux, y un Release con el
-# changelog (commits desde el release anterior) y los instaladores como assets.
+# changelog (commits desde el release anterior), los instaladores y la skill para agentes
+# (aegon-skill.zip) como assets.
 name: Release
 
 on:
@@ -62,6 +63,23 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm test
+
+  skill:
+    name: Skill para agentes
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      # El mismo zip que publica el sitio. Solo usa módulos de Node: no hace falta instalar nada.
+      # El nombre no lleva versión, así releases/latest/download/aegon-skill.zip siempre existe.
+      - run: node packages/cli/scripts/pack-skill.ts out/aegon-skill.zip
+      - uses: actions/upload-artifact@v7
+        with:
+          name: skill
+          path: out/aegon-skill.zip
+          if-no-files-found: error
 
   build:
     name: App ${{ matrix.name }}
@@ -147,7 +165,7 @@ jobs:
 
   release:
     name: Publicar el release
-    needs: [prepare, test, build]
+    needs: [prepare, test, build, skill]
     runs-on: ubuntu-latest
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
@@ -157,7 +175,7 @@ jobs:
         with:
           path: dist
           merge-multiple: true
-      - name: Crear el release con el changelog y los instaladores
+      - name: Crear el release con el changelog, los instaladores y la skill
         run: |
           mv dist/notes.md notes.md
           gh release create "v$VERSION" dist/* \

@@ -1,42 +1,77 @@
 # Aegon
 
-> Aegon es una herramienta de arquitectura C4 (niveles 1 a 3: contexto, contenedores y componentes) como código. Cada workspace es una carpeta con un YAML por elemento, relación, lienzo, flujo y comentario (formato v2). Incluye una app (web y escritorio), una CLI (`aegon`) y un servidor MCP para que agentes de IA lean y editen el modelo respetando las reglas de C4.
+> Aegon es una herramienta de arquitectura C4 como código, pensada para trabajar con agentes de IA. Un diagrama de Aegon es un _workspace_: una carpeta con un archivo YAML por elemento, relación, lienzo y flujo (formato v2), que la app (web y escritorio) muestra como diagramas navegables. Cubre contexto, contenedores y componentes (C4 niveles 1 a 3), despliegue por ambiente (equipos, redes, interfaces, puertos y política de cada flujo), flujos paso a paso, simulación de carga y costos. Trae una skill para agentes, una CLI (`aegon`) y un servidor MCP.
 
-Reglas que conviene saber antes de editar un workspace:
+## Si te pidieron un diagrama con Aegon
 
-- El modelo (elementos y relaciones) es único; los lienzos solo ubican elementos. Los IDs son slugs inmutables: para renombrar se cambia `name`.
-- Padres válidos: container → system, component → container, store → system o container, bus → system, group → group. Los grupos no tienen relaciones.
-- Una sola relación por par de elementos (`direction: bidirectional` si va en ambos sentidos). Se conectan los elementos más específicos; Aegon deriva las relaciones entre niveles.
-- `technology`, `store.engine`, `bus.broker` y `protocols` usan IDs de catálogo (`java`, `postgresql`, `kafka`, `https`, `jdbc`…).
-- Un flujo (`flows/<id>.yaml`) es una secuencia de pasos (`message`, `process`, `note`, `goto` y bifurcaciones `paths` de un solo nivel) que la app reproduce como presentación; cada `message` usa la relación entre sus extremos. Los pasos se numeran `1, 2, 3` y, dentro de un camino, `3A.1`.
-- Un comentario (`comments/<id>.yaml`) vive en un lienzo, opcionalmente anclado a un elemento (posición relativa a él), con respuestas y estado resuelto.
+- **El entregable es la carpeta del workspace, validada.** No es una imagen, un bloque Mermaid ni una página HTML. La persona abre esa carpeta en <https://crisd404.github.io/Aegon/> (botón **Abrir carpeta**, en Chrome o Edge) o en la app de escritorio.
+- **No escribas el YAML de memoria ni dibujes una arquitectura genérica.** Leé primero la skill: trae el método para pasar del material al diagrama, el formato y una CLI que valida.
+- **Cada dato del material va a su campo.** El formato tiene un campo propio para lo que un diagrama genérico pierde: direcciones, interfaces de red, VLAN y puerta de enlace, puertos por protocolo, flujos denegados, deshabilitados o condicionales, zona de confianza y estado (nuevo, existente, se modifica).
+- **Lo que el material no dice se marca como pendiente (`pending`) o se pregunta.** No se completa con valores inventados.
+- **Terminaste cuando `validate --strict --info` y `lint` salen con código 0** y revisaste, dato por dato, que lo que trae el material quedó en el workspace.
 
-## Documentación
+## Cómo trabajar
 
-- [Formato Aegon v2](docs/format.md): estructura de carpetas, campos de cada tipo de elemento, relaciones, lienzos, flujos, comentarios y reglas que valida Aegon.
-- [Aegon para agentes](docs/agents.md): servidor MCP (cómo conectarlo a Claude Code, herramientas para el modelo, los flujos y los comentarios, prompts de ejemplo) y CLI `aegon` (validate, lint, add, connect, layout, diff, export, flows, flow, comments).
-- [Sincronización con git](docs/sync.md): merge semántico por entidad, Commit & push y cambios externos en la app de escritorio.
-- [README](README.md): qué es Aegon, cómo correrlo, atajos y estructura del repo.
+Usá la primera vía que tu entorno permita:
+
+1. **Skill, si podés correr comandos.** Bajá [aegon-skill.zip](https://crisd404.github.io/Aegon/aegon-skill.zip), descomprimilo (queda la carpeta `aegon/`) y seguí su `SKILL.md`. Solo necesita Node 20 o superior; no hay nada que instalar.
+
+   ```bash
+   curl -fsSL -o aegon-skill.zip https://crisd404.github.io/Aegon/aegon-skill.zip
+   unzip -q aegon-skill.zip        # en Windows: tar -xf aegon-skill.zip
+   node aegon/bin/aegon.mjs --help
+   ```
+
+   Para dejarla instalada, descomprimí el zip en la carpeta de skills del agente (en Claude Code, `~/.claude/skills/`: queda `~/.claude/skills/aegon/`). El mismo zip viaja en cada release: <https://github.com/CrisD404/Aegon/releases/latest/download/aegon-skill.zip>.
+
+2. **Servidor MCP, si la sesión tiene las herramientas `mcp__aegon__*`.** Editá con ellas y seguí igual el método y la compuerta de [SKILL.md](https://crisd404.github.io/Aegon/skills/aegon/SKILL.md). Cómo conectarlo: [Aegon para agentes](https://raw.githubusercontent.com/CrisD404/Aegon/main/docs/agents.md).
+
+3. **YAML a mano, si no podés correr comandos.** Leé [SKILL.md](https://crisd404.github.io/Aegon/skills/aegon/SKILL.md) (el método vale igual), [Del material al diagrama](https://crisd404.github.io/Aegon/skills/aegon/references/material.md) y [Modelado](https://crisd404.github.io/Aegon/skills/aegon/references/modeling.md); escribí los archivos según el [formato](https://raw.githubusercontent.com/CrisD404/Aegon/main/docs/format.md) y entregá cada uno con su ruta dentro del workspace. Decí en la respuesta que no pudiste validarlo.
 
 ## Skill
 
-- [skills/aegon](skills/aegon/SKILL.md): skill para agentes (Claude Code, Codex, Cursor) que crea, edita y valida un workspace sin instalar el repo. Trae la CLI en un solo archivo (`node skills/aegon/bin/aegon.mjs <comando>`), el flujo de trabajo (autoría con `init`, `add`, `connect` y `layout`; compuerta `validate --strict --info` más `lint`; entrega de la carpeta y exportación a Mermaid) y referencias de [modelado](skills/aegon/references/modeling.md), [CLI](skills/aegon/references/cli.md) y [reparación](skills/aegon/references/repair.md). Se instala copiando `skills/aegon` a la carpeta de skills del agente (`~/.claude/skills/aegon` en Claude Code). `pnpm build:skill` regenera la CLI empaquetada.
+Los archivos de la skill, uno por uno (son los mismos del zip):
+
+- [SKILL.md](https://crisd404.github.io/Aegon/skills/aegon/SKILL.md): el punto de partida. Cuándo usarla, cómo pasar del material al diagrama, autoría, compuerta de validación, entrega y respuesta.
+- [references/material.md](https://crisd404.github.io/Aegon/skills/aegon/references/material.md): del material al diagrama. Inventario, a qué campo va cada dato, qué preguntar, qué dejar pendiente y control de cobertura.
+- [references/modeling.md](https://crisd404.github.io/Aegon/skills/aegon/references/modeling.md): tipos de elemento, relaciones, lienzos, despliegue, flujos, catálogos y cómo leer un repositorio.
+- [references/cli.md](https://crisd404.github.io/Aegon/skills/aegon/references/cli.md): todos los comandos y opciones de la CLI.
+- [references/repair.md](https://crisd404.github.io/Aegon/skills/aegon/references/repair.md): cada código de diagnóstico y cómo se arregla.
+- [bin/aegon.mjs](https://crisd404.github.io/Aegon/skills/aegon/bin/aegon.mjs): la CLI en un solo archivo (`node aegon.mjs <comando>`).
+- [examples/respaldo-datacenter.mjs](https://crisd404.github.io/Aegon/skills/aegon/examples/respaldo-datacenter.mjs): un despliegue con detalle, del material al workspace (redes con VLAN, un equipo en tres redes, flujos denegados y deshabilitados, pendientes).
+- [examples/tienda-online.mjs](https://crisd404.github.io/Aegon/skills/aegon/examples/tienda-online.mjs): el ciclo completo sobre un sistema ficticio (contexto, contenedores, despliegue, flujo).
+
+## Reglas del formato
+
+- El modelo (elementos y relaciones) es único; los lienzos solo ubican elementos. Los IDs son slugs inmutables y son el nombre del archivo: para renombrar se cambia `name`.
+- Diez tipos de elemento. C4: `actor`, `system`, `container`, `component`, `store`, `bus` y `group` (un marco visual). Despliegue: `node` (lo que aloja software: datacenter, red, subred, servidor, VM), `infra` (por donde pasa el tráfico: firewall, balanceador, enlace) e `instance` (un contenedor, base, bus o sistema desplegado en un nodo).
+- Padres válidos: container → system; component → container; store → system o container; bus → system; group → group; node, infra e instance → node. Los grupos no tienen relaciones.
+- Una sola relación por par de elementos (`direction: bidirectional` si va en ambos sentidos, con `back` para lo que vuelve). Se conectan los elementos más específicos; Aegon deriva las relaciones entre niveles.
+- `technology`, `store.engine`, `bus.broker` y `protocols` usan IDs de catálogo (`java`, `postgresql`, `kafka`, `https`, `jdbc`…). Un protocolo puede llevar sus puertos y su política: `{ id: ssh, ports: [ 22 ], policy: denied }`.
+- Despliegue: un lienzo `level: deployment` muestra un ambiente (`environments` en `aegon.yaml`). Una red lleva su CIDR en `addresses`, su VLAN en `node.vlan` y su puerta de enlace en `node.gateway`; un equipo en varias redes lleva una entrada de `interfaces` por red.
+- Lo que no está simplemente permitido se dice con `policy` (`optional`, `disabled`, `conditional` con `when`, `denied`); lo que falta definir, con `pending`; lo que cambia, con `status` (`planned`, `changing`, `deprecated`); la zona de confianza de una red, con `zone`.
+- Un flujo (`flows/<id>.yaml`) es una secuencia de pasos (`message`, `process`, `note`, `goto` y bifurcaciones `paths` de un solo nivel) que la app reproduce como presentación.
+- Un campo que el formato no conoce no da error y se pierde en la siguiente escritura: copiá los nombres de campo de la documentación.
+
+## Documentación
+
+- [Formato Aegon v2](https://raw.githubusercontent.com/CrisD404/Aegon/main/docs/format.md): estructura de carpetas, campos de cada tipo de elemento, relaciones, lienzos, despliegue, flujos, comentarios y reglas que valida Aegon.
+- [Aegon para agentes](https://raw.githubusercontent.com/CrisD404/Aegon/main/docs/agents.md): instalación de la skill, servidor MCP (cómo conectarlo, herramientas, prompts de ejemplo) y CLI `aegon`.
+- [Sincronización con git](https://raw.githubusercontent.com/CrisD404/Aegon/main/docs/sync.md): merge semántico por entidad, Commit & push y cambios externos en la app de escritorio.
+- [README](https://raw.githubusercontent.com/CrisD404/Aegon/main/README.md): qué es Aegon, cómo correrlo, atajos y estructura del repo.
 
 ## Esquemas
 
-- [workspace.schema.json](docs/schema/workspace.schema.json): `aegon.yaml`.
-- [element.schema.json](docs/schema/element.schema.json): `model/elements/<id>.yaml`.
-- [relation.schema.json](docs/schema/relation.schema.json): `model/relations/<id>.yaml`.
-- [view.schema.json](docs/schema/view.schema.json): `views/<id>.yaml`.
-- [flow.schema.json](docs/schema/flow.schema.json): `flows/<id>.yaml`.
-- [comment.schema.json](docs/schema/comment.schema.json): `comments/<id>.yaml`.
-
-## Ejemplos
-
-- [fixtures/demo](fixtures/demo): workspace de ejemplo (banca digital con L1, L2 y L3), con su `AGENTS.md`. `aegon init --demo` crea el mismo workspace con un flujo (`transferencia`) y dos comentarios.
+- [workspace.schema.json](https://raw.githubusercontent.com/CrisD404/Aegon/main/docs/schema/workspace.schema.json): `aegon.yaml`.
+- [element.schema.json](https://raw.githubusercontent.com/CrisD404/Aegon/main/docs/schema/element.schema.json): `model/elements/<id>.yaml`.
+- [relation.schema.json](https://raw.githubusercontent.com/CrisD404/Aegon/main/docs/schema/relation.schema.json): `model/relations/<id>.yaml`.
+- [view.schema.json](https://raw.githubusercontent.com/CrisD404/Aegon/main/docs/schema/view.schema.json): `views/<id>.yaml`.
+- [flow.schema.json](https://raw.githubusercontent.com/CrisD404/Aegon/main/docs/schema/flow.schema.json): `flows/<id>.yaml`.
+- [comment.schema.json](https://raw.githubusercontent.com/CrisD404/Aegon/main/docs/schema/comment.schema.json): `comments/<id>.yaml`.
 
 ## Optional
 
-- [packages/core](packages/core/src/index.ts): esquemas zod, operaciones (`Op`) con inversa, reglas, diff/merge semántico, análisis, layout, flujos y exportadores.
-- [packages/mcp](packages/mcp/src/tools.ts): definición de las herramientas MCP.
-- [packages/cli](packages/cli/src/cli.ts): comandos de la CLI; [flows.ts](packages/cli/src/flows.ts) arma los pasos y comentarios que comparten la CLI y el MCP.
+- [fixtures/demo](https://github.com/CrisD404/Aegon/tree/main/fixtures/demo): workspace de ejemplo (banca digital con contexto, contenedores y componentes). `node aegon/bin/aegon.mjs init <carpeta> --demo` crea uno más completo, con despliegue, la red de un datacenter, un flujo y comentarios.
+- [packages/core](https://github.com/CrisD404/Aegon/blob/main/packages/core/src/index.ts): esquemas zod, operaciones (`Op`) con inversa, reglas, diff/merge semántico, análisis, layout, flujos y exportadores.
+- [packages/mcp](https://github.com/CrisD404/Aegon/blob/main/packages/mcp/src/tools.ts): definición de las herramientas MCP.
+- [packages/cli](https://github.com/CrisD404/Aegon/blob/main/packages/cli/src/cli.ts): comandos de la CLI.

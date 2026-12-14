@@ -1,4 +1,5 @@
-# Publica la app web en GitHub Pages con cada push a main.
+# Publica la app web en GitHub Pages con cada push a main, junto con lo que lee un agente de IA
+# que llega por la URL: llms.txt, la skill (skills/aegon/) y aegon-skill.zip.
 name: Pages
 
 on:
@@ -28,6 +29,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       # La app usa rutas relativas (base './'), así que funciona bajo /<repo>/ sin configurar nada.
       - run: pnpm --filter @aegon/web build
+      # El build copia llms.txt y la skill desde la raíz del repo: si faltan, no se publica.
+      - run: test -s apps/web/dist/llms.txt && test -s apps/web/dist/skills/aegon/SKILL.md && test -s apps/web/dist/skills/aegon/bin/aegon.mjs && test -s apps/web/dist/aegon-skill.zip
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:

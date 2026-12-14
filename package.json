@@ -23,6 +23,7 @@
     "aegon": "node packages/cli/src/main.ts",
     "mcp": "node packages/mcp/src/main.ts",
     "build:skill": "node packages/cli/scripts/build-skill.ts",
+    "pack:skill": "node packages/cli/scripts/pack-skill.ts",
     "format": "prettier --write .",
     "desktop:dev": "pnpm --filter @aegon/desktop dev",
     "desktop:build": "pnpm --filter @aegon/desktop build:exe",
