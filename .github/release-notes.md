@@ -11,3 +11,9 @@
 
 También se puede usar en el navegador, sin instalar nada: la app web se publica en GitHub Pages
 con cada versión.
+
+## Skill para agentes de IA
+
+`aegon-skill.zip` trae la skill (el método, el formato y la CLI en un archivo; solo necesita Node).
+Descomprimilo en la carpeta de skills de tu agente (en Claude Code, `~/.claude/skills/`) y pedile un
+diagrama con Aegon.

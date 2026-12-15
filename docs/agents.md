@@ -5,7 +5,7 @@ arquitectura C4 junto con vos. Hay cuatro formas de trabajar:
 
 | Vía | Para qué | Dónde |
 |---|---|---|
-| **Skill** | El agente crea, edita y valida un workspace sin instalar nada: la CLI en un archivo más la guía de trabajo | [`skills/aegon`](../skills/aegon/SKILL.md) |
+| **Skill** | El agente crea, edita y valida un workspace sin instalar nada: la CLI en un archivo más la guía de trabajo | [`skills/aegon`](../skills/aegon/SKILL.md), [`aegon-skill.zip`](https://crisd404.github.io/Aegon/aegon-skill.zip) |
 | **Servidor MCP** | El agente lee y edita el modelo con herramientas que aplican las reglas de C4 | `packages/mcp` |
 | **CLI `aegon`** | Validar, analizar, editar y exportar desde la terminal o un script (CI, hooks) | `packages/cli` |
 | **YAML a mano** | Cualquier editor o agente sin herramientas; `AGENTS.md` en cada workspace explica el formato | [`format.md`](format.md) |
@@ -25,16 +25,36 @@ cuando las necesita y la CLI empaquetada en un solo archivo.
 
 ```
 skills/aegon/
-├─ SKILL.md                 # cuándo usarla, modos, autoría, compuerta, entrega y respuesta
+├─ SKILL.md                 # cuándo usarla, del material al diagrama, autoría, compuerta, entrega
 ├─ references/
+│  ├─ material.md           # inventario, a qué campo va cada dato, pendientes y cobertura
 │  ├─ modeling.md           # elementos, relaciones, lienzos, despliegue, flujos, catálogos
 │  ├─ cli.md                # comandos y opciones
 │  └─ repair.md             # códigos de diagnóstico y cómo se arreglan
-├─ examples/tienda-online.mjs   # el ciclo completo sobre un sistema ficticio
+├─ examples/
+│  ├─ respaldo-datacenter.mjs   # del material a un despliegue con detalle (datos ficticios)
+│  └─ tienda-online.mjs         # el ciclo completo sobre un sistema ficticio
 └─ bin/aegon.mjs            # la CLI en un archivo: corre con `node`, sin pnpm ni el monorepo
 ```
 
-**Instalarla.** Copiá la carpeta al directorio de skills del agente. En Claude Code:
+**Sin instalarla.** Un agente que puede leer páginas web llega a la skill desde la URL del sitio:
+pedile "hacé un diagrama con Aegon https://crisd404.github.io/Aegon/ de este diseño: …" y pasale
+el material. La página dice dónde está la guía ([`llms.txt`](https://crisd404.github.io/Aegon/llms.txt))
+y la guía, de dónde bajar la skill.
+
+**Instalarla con el zip.** `aegon-skill.zip` trae la carpeta `aegon/` lista para la carpeta de
+skills del agente. Está en el sitio y en cada release
+(<https://github.com/CrisD404/Aegon/releases/latest/download/aegon-skill.zip>). En Claude Code:
+
+```bash
+curl -fsSL -o aegon-skill.zip https://crisd404.github.io/Aegon/aegon-skill.zip
+unzip aegon-skill.zip -d ~/.claude/skills            # para todos tus proyectos
+unzip aegon-skill.zip -d mi-repo/.claude/skills      # o solo para un repo
+```
+
+En PowerShell: `Expand-Archive aegon-skill.zip -DestinationPath $HOME\.claude\skills`.
+
+**Instalarla desde el repo.** Copiá la carpeta al directorio de skills del agente:
 
 ```bash
 git clone https://github.com/CrisD404/Aegon
@@ -43,10 +63,13 @@ cp -r Aegon/skills/aegon mi-repo/.claude/skills/aegon    # o solo para un repo
 ```
 
 **Usarla.** Pedí la arquitectura con tus palabras ("documentá la arquitectura de este repo",
-"diagramame un sistema de reservas con C4") o, en Claude Code, invocala con `/aegon`. El agente arma el workspace
-con `init`, `add`, `connect` y `layout`, escribe en YAML lo que la CLI no cubre (lienzos de detalle,
-ambientes y flujos) y no da el trabajo por terminado hasta que `validate --strict --info` y `lint`
-salen con código `0`. Entrega la carpeta: se abre en <https://crisd404.github.io/Aegon/> con
+"diagramame un sistema de reservas con C4") o, en Claude Code, invocala con `/aegon`. Cuanto más
+material le pases (el documento de diseño, la tabla de redes, las reglas de firewall), más detalle
+tiene el diagrama: la skill le pide al agente un inventario del material, que cada dato vaya a su
+campo, que lo que falta quede marcado como pendiente en vez de inventado, y un control de cobertura
+al final. El agente arma el workspace con `init`, `add`, `connect` y `layout`, escribe en YAML lo
+que la CLI no cubre (lienzos de detalle, ambientes y flujos) y no da el trabajo por terminado hasta
+que `validate --strict --info` y `lint` salen con código `0`. Entrega la carpeta: se abre en <https://crisd404.github.io/Aegon/> con
 **Abrir carpeta** (Chrome o Edge) o en la app de escritorio. Desde la CLI no sale una imagen; para
 una vista rápida, `export mermaid`.
 
@@ -54,6 +77,21 @@ una vista rápida, `export mermaid`.
 `packages/cli`, `packages/core` o `packages/format-yaml`, corré `pnpm build:skill` y commiteá el
 resultado. Usa el `rolldown` que ya trae vite, sin dependencias nuevas, y el archivo sale idéntico
 si el código no cambió.
+
+**Lo que se publica.** Todo sale de dos lugares del repo, sin copias: `llms.txt` (en la raíz) y
+`skills/aegon`.
+
+| Dónde | Qué | Quién lo arma |
+|---|---|---|
+| `https://crisd404.github.io/Aegon/llms.txt` | La guía para agentes: qué es Aegon, qué se entrega y por dónde empezar | El build de la web ([`agent-files-plugin.ts`](../apps/web/dev/agent-files-plugin.ts)) |
+| `https://crisd404.github.io/Aegon/skills/aegon/…` | La skill, archivo por archivo, con las mismas rutas que en el repo | El build de la web |
+| `https://crisd404.github.io/Aegon/aegon-skill.zip` | La skill en un zip | El build de la web |
+| `aegon-skill.zip` en cada release | El mismo zip | El job `skill` de [`release.yml`](../.github/workflows/release.yml), con `pnpm pack:skill` |
+
+La página (`index.html`) le dice a un cliente sin JavaScript dónde está la guía, con un `<noscript>`
+y un `<link rel="alternate">`. Los tests de [`skill.test.ts`](../packages/cli/src/skill.test.ts)
+comprueban que cada URL de `llms.txt` exista, que los enlaces de la skill no estén rotos y que los
+ejemplos pasen la compuerta.
 
 ## Servidor MCP
 

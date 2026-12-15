@@ -1,6 +1,6 @@
 ---
 name: aegon
-description: "Diseña, edita y valida arquitectura de software en el modelo C4 como código con Aegon: un workspace de archivos YAML (contexto, contenedores, componentes, despliegue por ambiente y flujos paso a paso) que se abre en la app de Aegon y se exporta a Mermaid, C4-PlantUML o Structurizr. Usala cuando pidan diagramar, modelar o documentar la arquitectura de un sistema o de un repositorio; un diagrama C4, de contexto, de contenedores, de componentes o de despliegue; el flujo de un pedido entre servicios; o revisar, editar o validar una carpeta que tiene aegon.yaml. Use it when the user asks to diagram, model or document software architecture, C4 diagrams (context, container, component, deployment), architecture as code, a request flow across services, or to edit or validate an Aegon workspace (a folder with aegon.yaml). No es para modelos de datos (ERD), diagramas de clases ni gráficos."
+description: "Diseña, edita y valida arquitectura de software en el modelo C4 como código con Aegon: un workspace de archivos YAML (contexto, contenedores, componentes, despliegue por ambiente y flujos paso a paso) que se abre en la app de Aegon y se exporta a Mermaid, C4-PlantUML o Structurizr. Usala cuando pidan diagramar, modelar o documentar la arquitectura de un sistema o de un repositorio; un diagrama C4, de contexto, de contenedores, de componentes o de despliegue; el flujo de un pedido entre servicios; pasar a un diagrama un documento de diseño o una tabla de equipos, redes y flujos; o revisar, editar o validar una carpeta que tiene aegon.yaml. Use it when the user asks to diagram, model or document software architecture, C4 diagrams (context, container, component, deployment), architecture as code, a request flow across services, or to edit or validate an Aegon workspace (a folder with aegon.yaml). No es para modelos de datos (ERD), diagramas de clases ni gráficos."
 license: MIT
 metadata:
   version: "0.1.0"
@@ -28,6 +28,7 @@ node bin/aegon.mjs <comando> -w <carpeta>
 | Pedido | Qué hacés |
 |---|---|
 | Describen un sistema ("diagramame…", "modelá…") | Workspace nuevo a partir de la descripción |
+| Te dan material: un documento de diseño, una tabla de redes o de reglas, notas | Workspace nuevo siguiendo [Del material al diagrama](#del-material-al-diagrama) |
 | "Documentá la arquitectura de este repo" | Workspace nuevo leyendo el código; antes leé [Desde un repositorio](references/modeling.md#desde-un-repositorio) |
 | La carpeta ya tiene `aegon.yaml` | Edición: no corras `init`; primero leé lo que hay |
 
@@ -38,10 +39,34 @@ Salvo que te indiquen otra carpeta, un workspace nuevo va en `./arquitectura` (o
 - **Contexto (L1)**, siempre: personas, el sistema y los sistemas externos con los que habla.
 - **Contenedores (L2)** del sistema en foco: aplicaciones, APIs, workers, bases de datos y buses.
 - **Componentes (L3)**, solo si lo piden o si un contenedor concentra la pregunta.
-- **Despliegue**, solo si lo piden o hay evidencia (IaC, manifiestos): nodos, infraestructura e instancias de un ambiente.
+- **Despliegue**, si lo piden, si hay evidencia (IaC, manifiestos) o si el material trae equipos, redes o direcciones: nodos, infraestructura e instancias de un ambiente.
 - **Flujo**, cuando preguntan "qué pasa cuando…": pasos numerados sobre elementos ya modelados.
 
 Modelá lo que piden y lo que la evidencia sostiene: no hay cantidad mínima ni máxima de elementos.
+
+## Del material al diagrama
+
+Cuando te dan material (un documento de diseño, una tabla de redes o de reglas, un correo, notas de una reunión), el diagrama tiene que decir lo que dice el material, con sus datos. Sale genérico cuando se dibuja una arquitectura típica y los datos se quedan en el documento. Antes del primer comando:
+
+1. **Inventario.** Leé el material entero y listá, con las palabras de la fuente: cada equipo, red, dirección, protocolo y puerto, flujo (quién inicia, hacia quién, para qué), restricción, estado (nuevo o existente) y dato que falta. Es tu lista de control para el paso 5.
+2. **Cada dato a su campo.** Un dato que queda solo en un nombre o una descripción, o en ningún lado, se perdió.
+
+   | Dato del material | Va en |
+   |---|---|
+   | IP, CIDR, host o URL | `addresses`; en un equipo que está en varias redes, una entrada de `interfaces` por red |
+   | VLAN y puerta de enlace de una red | `node.vlan` y `node.gateway` |
+   | Puerto | `protocols`, junto a su protocolo (`-p ldap:389/636`) |
+   | Bloqueo ("no debe", "sin tránsito") | `policy: denied` |
+   | Apagado, opcional o sujeto a una condición | `policy: disabled`, `optional`, o `conditional` con `when` |
+   | Lo que no se sabe o está por definir | `pending` |
+   | Nuevo, se modifica o se da de baja | `status: planned`, `changing`, `deprecated` |
+   | Una restricción que no es elemento ni relación | Nota del lienzo |
+
+   La tabla completa, con la opción de la CLI para cada dato, está en [Del material al diagrama](references/material.md): leela antes de modelar.
+
+3. **Si el material trae equipos, redes o direcciones, el despliegue se modela**, aunque no lo pidan con ese nombre: es el diagrama que esperan.
+4. **Lo que el material no dice se marca o se pregunta; nunca se rellena.** Nada de IPs, puertos, tecnologías ni componentes "que seguro están". Preguntá poco y solo lo que cambia la forma del diagrama; el resto va como `pending`. Si no hay a quién preguntar, seguí y dejá las preguntas en la respuesta.
+5. **Control de cobertura**, después de la compuerta: recorré el inventario renglón por renglón y comprobá que cada dato está en el workspace. Lo que quedó afuera va en la respuesta, con el motivo.
 
 ## Autoría
 
@@ -71,6 +96,7 @@ Lo que más errores evita:
 - Sin `--view`, el elemento existe pero no se ve en ningún lienzo. Para ubicar uno que ya existe, agregá `<id>: { x: 0, y: 0 }` en `nodes` del lienzo y corré `layout`.
 - La CLI no modifica ni borra. Editá o borrá el YAML de la entidad (el nombre del archivo es el ID, y el ID no se cambia); al borrar un elemento, borrá también sus relaciones y sus entradas en `nodes`.
 - Copiá los nombres de campo de la referencia: un campo mal escrito no da error y se pierde en la siguiente escritura.
+- Después de editar un YAML a mano, corré `validate` antes de cualquier otro comando: un archivo que quedó inválido se omite, y el siguiente comando que escribe lo borra.
 - `-t`, `--engine`, `--broker` y `-p` aceptan nombres comunes ("Node.js", "postgres") y los llevan al catálogo; lo que no reconocen se guarda igual, con un aviso.
 
 ## Orden automático
@@ -88,7 +114,7 @@ node bin/aegon.mjs validate --strict --info -w <carpeta>
 node bin/aegon.mjs lint -w <carpeta>
 ```
 
-Terminaste cuando los dos salen con código `0` y `validate` no lista ningún `[not-in-view]` que no hayas decidido a propósito. **Un código distinto de cero nunca es éxito**: no entregues, no exportes y no lo resumas como listo.
+Terminaste cuando los dos salen con código `0`, `validate` no lista ningún `[not-in-view]` que no hayas decidido a propósito y, si partiste de material, pasaste el [control de cobertura](references/material.md#5-control-de-cobertura). **Un código distinto de cero nunca es éxito**: no entregues, no exportes y no lo resumas como listo.
 
 Para reparar:
 
@@ -116,8 +142,9 @@ Respondé en el idioma de la persona y en pocas líneas: el workspace lleva el c
 
 1. Primero, la ruta del workspace (y la del archivo exportado, si lo hay) y cómo abrirlo.
 2. Qué niveles modelaste: contexto, contenedores de qué sistema, componentes, despliegue de qué ambiente, flujos.
-3. Qué omitiste o supusiste: lo que no encontraste en el código, protocolos inferidos, nombres que pusiste vos, partes que quedaron fuera de alcance.
-4. Lo que `lint` dejó marcado y no corregiste, en una línea.
+3. Cobertura: qué datos del material quedaron afuera y por qué, y qué supusiste (lo que no encontraste en el código, protocolos inferidos, nombres que pusiste vos, partes fuera de alcance).
+4. Los pendientes que lista `lint`, tal cual, y las preguntas que quedaron abiertas.
+5. Lo demás que `lint` dejó marcado y no corregiste, en una línea.
 
 No pegues los YAML ni narres los comandos. No digas "validado" si no corriste la compuerta en esta sesión.
 
@@ -125,8 +152,10 @@ No pegues los YAML ni narres los comandos. No digas "validado" si no corriste la
 
 Leelas solo cuando el paso las pide:
 
+- [Del material al diagrama](references/material.md): el inventario, a qué campo va cada dato, qué preguntar, qué dejar pendiente y el control de cobertura.
 - [Modelado](references/modeling.md): tipos de elemento, jerarquía, relaciones, lienzos, despliegue, flujos, catálogos y cómo leer un repositorio.
 - [CLI](references/cli.md): todos los comandos y opciones, salida `--json` y lo que hay que hacer en YAML.
 - [Reparación](references/repair.md): cada código de diagnóstico y cómo se arregla.
-- [Ejemplo](examples/tienda-online.mjs): el ciclo completo (contexto, contenedores, despliegue, flujo, compuerta) sobre un sistema ficticio. `node examples/tienda-online.mjs <carpeta-nueva>` lo genera.
+- [Ejemplo: del material al despliegue](examples/respaldo-datacenter.mjs): un material ficticio con redes, equipos y flujos, su inventario y el comando que cubre cada dato (VLAN con gateway, un equipo en tres redes, flujos denegados, deshabilitados y condicionales, pendientes, lo nuevo, una nota). `node examples/respaldo-datacenter.mjs <carpeta-nueva>` lo genera.
+- [Ejemplo: el ciclo completo](examples/tienda-online.mjs): contexto, contenedores, despliegue, flujo y compuerta sobre un sistema ficticio. `node examples/tienda-online.mjs <carpeta-nueva>` lo genera.
 - `node bin/aegon.mjs init <carpeta-nueva> --demo` crea un workspace de ejemplo más grande (banca digital ficticia, con L1 a L3, el despliegue de producción, un flujo y comentarios) para mirar YAML real.

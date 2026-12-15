@@ -285,9 +285,32 @@ Comandos, herramientas y prompts de ejemplo en [`docs/agents.md`](docs/agents.md
 ### Skill para agentes
 
 [`skills/aegon`](skills/aegon) es una Agent Skill (Claude Code, Codex, Cursor…): una carpeta
-autocontenida con la CLI en un solo archivo, que corre con `node` sin instalar el repo. El agente
-arma el workspace desde una descripción o leyendo tu repositorio, lo ordena y no lo da por
-terminado hasta que `validate` y `lint` pasan.
+autocontenida con el método para pasar del material al diagrama, el formato y la CLI en un solo
+archivo, que corre con `node` sin instalar el repo. El agente arma el workspace desde una
+descripción, un documento de diseño o leyendo tu repositorio, lo ordena y no lo da por terminado
+hasta que `validate` y `lint` pasan.
+
+**Sin instalar nada.** Si tu agente puede leer páginas web, pasale la URL del sitio junto con el
+material: "hacé un diagrama con Aegon https://crisd404.github.io/Aegon/ de este diseño: …". El sitio
+publica una guía para agentes ([`llms.txt`](https://crisd404.github.io/Aegon/llms.txt)) que lo
+lleva a la skill.
+
+**Instalarla con el zip**, que está en el sitio y en el
+[último release](https://github.com/CrisD404/Aegon/releases/latest/download/aegon-skill.zip):
+
+```bash
+curl -fsSL -o aegon-skill.zip https://crisd404.github.io/Aegon/aegon-skill.zip
+```
+
+```bash
+unzip aegon-skill.zip -d ~/.claude/skills
+```
+
+En PowerShell, el segundo paso es
+`Expand-Archive aegon-skill.zip -DestinationPath $HOME\.claude\skills`. Queda en
+`~/.claude/skills/aegon`.
+
+**O clonando el repo:**
 
 ```bash
 git clone https://github.com/CrisD404/Aegon
@@ -297,10 +320,11 @@ git clone https://github.com/CrisD404/Aegon
 cp -r Aegon/skills/aegon ~/.claude/skills/aegon
 ```
 
-Después pedile "documentá la arquitectura de este repo con Aegon". El resultado es una carpeta que
-abrís en <https://crisd404.github.io/Aegon/> con **Abrir carpeta** (Chrome o Edge) o en la app de
-escritorio; para una vista rápida, el agente exporta a Mermaid. Detalles en
-[`docs/agents.md`](docs/agents.md#skill). `pnpm build:skill` regenera la CLI empaquetada.
+Después pedile "documentá la arquitectura de este repo con Aegon" o pasale tu documento de diseño.
+El resultado es una carpeta que abrís en <https://crisd404.github.io/Aegon/> con **Abrir carpeta**
+(Chrome o Edge) o en la app de escritorio; para una vista rápida, el agente exporta a Mermaid.
+Detalles en [`docs/agents.md`](docs/agents.md#skill). `pnpm build:skill` regenera la CLI
+empaquetada y `pnpm pack:skill` arma el zip.
 
 | Script | Qué hace |
 |---|---|
@@ -312,6 +336,7 @@ escritorio; para una vista rápida, el agente exporta a Mermaid. Detalles en
 | `pnpm test:desktop` | E2E de la app de escritorio real (lanza el `.exe` y se conecta a WebView2) |
 | `pnpm gen:schema` | Regenera los JSON Schema en `docs/schema/` |
 | `pnpm build:skill` | Regenera la CLI empaquetada de la skill (`skills/aegon/bin/aegon.mjs`) |
+| `pnpm pack:skill [salida.zip]` | Arma `aegon-skill.zip` con la skill (el mismo que publican el sitio y cada release) |
 | `pnpm gen:large` | Genera un workspace de ~5k elementos en `fixtures/large/` |
 | `pnpm aegon <comando>` | CLI de Aegon (`validate`, `lint`, `add`, `connect`, `layout`, `diff`, `export`) |
 | `pnpm mcp -- --workspace <carpeta>` | Servidor MCP por stdio (para probarlo a mano; los clientes lo lanzan solos) |
